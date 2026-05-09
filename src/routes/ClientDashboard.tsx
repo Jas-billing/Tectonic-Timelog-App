@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { downloadCsv, toCsv } from "../lib/csv";
 import { startOfMonthIstUtc, startOfWeekIstUtc } from "../lib/timezone";
+import { ChangePasswordModal } from "../components/ChangePasswordModal";
 import type { Database } from "../lib/database.types";
 
 type SummaryRow =
@@ -41,6 +42,7 @@ export function ClientDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [linkedClientActive, setLinkedClientActive] = useState<boolean | null>(null);
+  const [changingPw, setChangingPw] = useState(false);
 
   const loadAll = useCallback(async (rFrom?: string, rTo?: string) => {
     setError(null);
@@ -159,12 +161,17 @@ export function ClientDashboard() {
         </div>
         <div className="topbar-right">
           <span className="muted">{profile?.display_name}</span>
+          <button type="button" className="ghost" onClick={() => setChangingPw(true)} title="Change password">
+            <span className="icon sm">key</span>
+            Password
+          </button>
           <button type="button" className="ghost" onClick={() => void signOut()}>
             <span className="icon sm">logout</span>
             Sign out
           </button>
         </div>
       </header>
+      {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
       {error && <div className="error">{error}</div>}
 
       {totals && (

@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "../lib/auth";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 
 const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
   { to: "/admin", icon: "dashboard", label: "Overview", end: true },
@@ -14,6 +16,7 @@ const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
 
 export function AdminLayout({ children }: { children?: ReactNode }) {
   const { profile, signOut } = useAuth();
+  const [changingPw, setChangingPw] = useState(false);
   return (
     <div className="admin-shell">
       <aside className="admin-nav">
@@ -34,13 +37,18 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
         <div className="admin-foot">
           <div className="label-caps">Signed in as</div>
           <div className="body-sm" style={{ fontWeight: 500 }}>{profile?.display_name}</div>
-          <button type="button" className="ghost" onClick={() => void signOut()} style={{ marginTop: 8 }}>
+          <button type="button" className="ghost" onClick={() => setChangingPw(true)} style={{ marginTop: 8 }}>
+            <span className="icon sm">key</span>
+            Change password
+          </button>
+          <button type="button" className="ghost" onClick={() => void signOut()}>
             <span className="icon sm">logout</span>
             Sign out
           </button>
         </div>
       </aside>
       <main className="admin-main">{children ?? <Outlet />}</main>
+      {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
     </div>
   );
 }

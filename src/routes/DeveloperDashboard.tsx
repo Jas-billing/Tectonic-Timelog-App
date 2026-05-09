@@ -15,6 +15,7 @@ import { formatIstDate, formatIstDateTime, startOfMonthIstUtc, startOfWeekIstUtc
 import { stopReasonLabel } from "../lib/labels";
 import { maybeRequestNotificationPermission } from "../lib/notifications";
 import { testNotification } from "../lib/sw";
+import { ChangePasswordModal } from "../components/ChangePasswordModal";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -48,6 +49,7 @@ export function DeveloperDashboard() {
   const [monthSessions, setMonthSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [showStart, setShowStart] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [extension, setExtension] = useState<{
     session: Session;
@@ -246,6 +248,10 @@ export function DeveloperDashboard() {
             Test notif
           </button>
           <span className="muted">{profile?.display_name}</span>
+          <button type="button" className="ghost" onClick={() => setChangingPw(true)} title="Change password">
+            <span className="icon sm">key</span>
+            Password
+          </button>
           <button type="button" className="ghost" onClick={() => void signOut()}>
             <span className="icon sm">logout</span>
             Sign out
@@ -443,6 +449,8 @@ export function DeveloperDashboard() {
           }}
         />
       )}
+
+      {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
 
       {extension && (
         <ExtensionModal
