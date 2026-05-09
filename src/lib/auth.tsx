@@ -63,6 +63,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // supabase-js v2 holds an internal lock during the callback that blocks
     // any PostgREST request — so we capture the session synchronously and
     // schedule the profile fetch via setTimeout(0) to escape the lock.
+    // We also flip `loading` back on while the profile fetch is in flight so
+    // routes that key off `(session && !profile)` don't fire prematurely
+    // (the redirect to /pending used to race the SIGNED_IN event).
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (cancelled) return;
       console.log("[auth] event", event, "hasSession:", !!s);
@@ -72,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
         return;
       }
+      setLoading(true);
       const userId = s.user.id;
       setTimeout(() => {
         if (cancelled) return;
@@ -93,18 +97,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
     if (error) throw error;
-    // Don't wait for the onAuthStateChange round-trip — set state immediately
-    // so the Login page can redirect synchronously after the form submits.
-    setSession(data.session);
-    if (data.session) {
-      const p = await fetchProfile(data.session.user.id);
-      setProfile(p);
-    }
+    // The onAuthStateChange listener handles state — including flipping
+    // `loading` while the profile fetch resolves so the Login redirect
+    // doesn't race the session being set.
   }, []);
 
   const signOut = useCallback(async () => {
