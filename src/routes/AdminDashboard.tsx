@@ -5,7 +5,7 @@ import { ForceStopModal } from "../components/ForceStopModal";
 import { EditCompletedLogModal } from "../components/EditCompletedLogModal";
 import { ReasonModal } from "../components/ReasonModal";
 import { PauseHistoryModal } from "../components/PauseHistoryModal";
-import { formatHHMM, formatHHMMSS } from "../lib/timer";
+import { formatHHMMSS } from "../lib/timer";
 import { formatActiveElapsed, pauseSession, resumeSession } from "../lib/sessions";
 import { formatIstDate, formatIstDateTime } from "../lib/timezone";
 import { stopReasonLabel } from "../lib/labels";

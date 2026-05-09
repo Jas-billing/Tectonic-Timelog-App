@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { supabase } from "../lib/supabase";
 
 // Best-effort stop on tab close. Active sessions get stop_reason='browser_closed';
 // paused sessions get stop_reason='browser_closed_while_paused'. The DB trigger

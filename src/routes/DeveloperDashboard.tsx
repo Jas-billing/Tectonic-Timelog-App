@@ -191,7 +191,8 @@ export function DeveloperDashboard() {
 
   const personalSummary = useMemo(() => {
     const weekStart = startOfWeekIstUtc().getTime();
-    const monthStart = startOfMonthIstUtc().getTime();
+    // monthSessions is already month-scoped by loadSummaries, so we only need
+    // to filter the week subset here.
     const totals = { week: 0, month: 0 };
     const byClient = new Map<string, number>();
     for (const s of monthSessions) {

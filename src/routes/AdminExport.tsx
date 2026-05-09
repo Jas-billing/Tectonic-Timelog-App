@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { downloadCsv, toCsv } from "../lib/csv";
 import { formatHHMM, formatHHMMSS } from "../lib/timer";
