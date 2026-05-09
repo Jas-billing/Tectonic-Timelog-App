@@ -15,7 +15,8 @@ export function ProtectedRoute({
 
   if (loading) return <div className="page-loading">Loading…</div>;
   if (!session) return <Navigate to="/login" replace state={{ from: location }} />;
-  if (!profile) return <Navigate to="/login" replace />;
+  // Signed in but no public.users row yet → waiting for admin to assign a role.
+  if (!profile) return <Navigate to="/pending" replace />;
   if (!profile.is_active) return <Navigate to="/inactive" replace />;
   if (!allow.includes(profile.role)) {
     return <Navigate to={homeForRole(profile.role)} replace />;

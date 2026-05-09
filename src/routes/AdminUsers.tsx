@@ -6,6 +6,7 @@ import type { Database } from "../lib/database.types";
 type Client = Database["public"]["Tables"]["clients"]["Row"];
 type User = Database["public"]["Tables"]["users"]["Row"];
 type Role = "admin" | "developer" | "client";
+type PendingUser = { id: string; email: string | null; created_at: string };
 
 export function AdminUsers() {
   const toast = useToast();
@@ -14,6 +15,9 @@ export function AdminUsers() {
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingUser[]>([]);
+  const [pendingLoading, setPendingLoading] = useState(true);
+  const [provisioning, setProvisioning] = useState<PendingUser | null>(null);
 
   const load = useCallback(async () => {
     const [{ data: us, error: e }, { data: cs }] = await Promise.all([
@@ -25,9 +29,36 @@ export function AdminUsers() {
     setClients(cs ?? []);
   }, []);
 
+  const loadPending = useCallback(async () => {
+    setPendingLoading(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/list-pending-users`;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        let msg = `Failed (${res.status})`;
+        try { const body = await res.json(); if (body?.error) msg = body.error; } catch (_e) { /* ignore */ }
+        toast.show(`Pending users: ${msg}`, "error");
+        setPending([]);
+      } else {
+        const body = await res.json();
+        setPending(body.pending ?? []);
+      }
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : "Failed to load pending users", "error");
+    } finally {
+      setPendingLoading(false);
+    }
+  }, [toast]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadPending();
+  }, [load, loadPending]);
 
   const clientById = useMemo(() => {
     const m = new Map<string, Client>();
@@ -56,6 +87,48 @@ export function AdminUsers() {
           <span className="icon sm">person_add</span>Add user
         </button>
       </header>
+
+      <section>
+        <div className="section-head">
+          <h2>Pending approval ({pending.length})</h2>
+          <button type="button" className="ghost" onClick={() => void loadPending()}>
+            <span className="icon sm">refresh</span>
+            Refresh
+          </button>
+        </div>
+        <p className="muted small" style={{ textTransform: "none", letterSpacing: 0, marginTop: -4 }}>
+          Users who signed up via magic link but haven't been assigned a role yet.
+        </p>
+        {pendingLoading ? (
+          <div className="empty">Loading pending users…</div>
+        ) : pending.length === 0 ? (
+          <div className="empty">No pending users.</div>
+        ) : (
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Signed up</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pending.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.email ?? "—"}</td>
+                  <td className="muted small">{new Date(p.created_at).toLocaleString()}</td>
+                  <td>
+                    <button type="button" className="primary" onClick={() => setProvisioning(p)}>
+                      <span className="icon sm">person_add</span>
+                      Provision
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
       {error && <div className="error">{error}</div>}
       {users.length === 0 ? (
         <div className="empty">No users yet.</div>
@@ -91,6 +164,20 @@ export function AdminUsers() {
             ))}
           </tbody>
         </table>
+      )}
+
+      {provisioning && (
+        <ProvisionModal
+          pending={provisioning}
+          clients={clients}
+          onClose={(saved) => {
+            setProvisioning(null);
+            if (saved) {
+              void load();
+              void loadPending();
+            }
+          }}
+        />
       )}
 
       {showAdd && (
@@ -303,6 +390,104 @@ function EditUserModal({
         <div className="modal-actions">
           <button type="button" onClick={() => onClose(false)} disabled={busy}>Cancel</button>
           <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ProvisionModal({
+  pending,
+  clients,
+  onClose,
+}: {
+  pending: PendingUser;
+  clients: Client[];
+  onClose: (saved: boolean) => void;
+}) {
+  const [displayName, setDisplayName] = useState(pending.email?.split("@")[0] ?? "");
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState<Role>("developer");
+  const [clientId, setClientId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (role === "client" && !clientId) {
+      setError("Linked client is required for client role.");
+      return;
+    }
+    setBusy(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/provision-user-profile`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        user_id: pending.id,
+        display_name: displayName,
+        username: username || null,
+        role,
+        client_id: role === "client" ? clientId : null,
+      }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      let msg = `Failed (${res.status})`;
+      try { const body = await res.json(); if (body?.error) msg = body.error; } catch (_e) { /* ignore */ }
+      setError(msg);
+      return;
+    }
+    onClose(true);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={() => onClose(false)}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>Provision user</h2>
+        <p className="muted small" style={{ marginTop: -8 }}>
+          Assigning a role to <strong>{pending.email}</strong>
+        </p>
+        <label>
+          <span>Display name</span>
+          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
+        </label>
+        <label>
+          <span>Username (optional)</span>
+          <input value={username} onChange={(e) => setUsername(e.target.value)} />
+        </label>
+        <label>
+          <span>Role</span>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="developer">developer</option>
+            <option value="admin">admin</option>
+            <option value="client">client</option>
+          </select>
+        </label>
+        {role === "client" && (
+          <label>
+            <span>Linked client</span>
+            <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+              <option value="">Select…</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {error && <div className="error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" onClick={() => onClose(false)} disabled={busy}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy}>
+            <span className="icon sm">check</span>
+            {busy ? "Provisioning…" : "Provision"}
+          </button>
         </div>
       </form>
     </div>

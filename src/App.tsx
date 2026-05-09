@@ -8,6 +8,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AdminLayout } from "./components/AdminLayout";
 import { LoginPage } from "./routes/Login";
 import { InactivePage } from "./routes/Inactive";
+import { PendingPage } from "./routes/Pending";
 import { DeveloperDashboard } from "./routes/DeveloperDashboard";
 import { AdminDashboard } from "./routes/AdminDashboard";
 import { AdminClients } from "./routes/AdminClients";
@@ -38,6 +39,7 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/inactive" element={<InactivePage />} />
+            <Route path="/pending" element={<PendingPage />} />
             <Route
               path="/dashboard"
               element={

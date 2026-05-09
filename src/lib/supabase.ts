@@ -14,7 +14,10 @@ export const supabase = createClient<Database>(url, anonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: false,
+    // Magic-link callbacks land on the app with `#access_token=...` in the URL;
+    // letting supabase-js consume that hash signs the user in transparently.
+    detectSessionInUrl: true,
+    flowType: "implicit",
   },
 });
 
