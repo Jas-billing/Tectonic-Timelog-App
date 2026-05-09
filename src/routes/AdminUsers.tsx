@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
+import { useToast } from "../lib/toast";
+import type { Database } from "../lib/database.types";
+
+type Client = Database["public"]["Tables"]["clients"]["Row"];
+type User = Database["public"]["Tables"]["users"]["Row"];
+type Role = "admin" | "developer" | "client";
+
+export function AdminUsers() {
+  const toast = useToast();
+  const [users, setUsers] = useState<User[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState<User | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [{ data: us, error: e }, { data: cs }] = await Promise.all([
+      supabase.from("users").select("*").order("display_name"),
+      supabase.from("clients").select("*").order("name"),
+    ]);
+    if (e) setError(e.message);
+    setUsers(us ?? []);
+    setClients(cs ?? []);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const clientById = useMemo(() => {
+    const m = new Map<string, Client>();
+    for (const c of clients) m.set(c.id, c);
+    return m;
+  }, [clients]);
+
+  async function setActive(u: User, active: boolean) {
+    const { error: e } = await supabase
+      .from("users")
+      .update({ is_active: active })
+      .eq("id", u.id);
+    if (e) {
+      toast.show(e.message, "error");
+      return;
+    }
+    toast.show(`${active ? "Activated" : "Deactivated"} ${u.display_name}.`, "success");
+    await load();
+  }
+
+  return (
+    <>
+      <header className="topbar">
+        <h1>Users</h1>
+        <button type="button" className="primary" onClick={() => setShowAdd(true)}>
+          <span className="icon sm">person_add</span>Add user
+        </button>
+      </header>
+      {error && <div className="error">{error}</div>}
+      {users.length === 0 ? (
+        <div className="empty">No users yet.</div>
+      ) : (
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Linked client</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={u.id}>
+                <td>{u.display_name}</td>
+                <td className="muted small">{u.email}</td>
+                <td>{u.role}</td>
+                <td>{u.client_id ? clientById.get(u.client_id)?.name ?? "—" : "—"}</td>
+                <td>{u.is_active ? "Active" : "Inactive"}</td>
+                <td className="row-actions">
+                  <button type="button" onClick={() => setEditing(u)}>Edit</button>
+                  {u.is_active ? (
+                    <button type="button" className="danger" onClick={() => void setActive(u, false)}>Deactivate</button>
+                  ) : (
+                    <button type="button" onClick={() => void setActive(u, true)}>Activate</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {showAdd && (
+        <CreateUserModal
+          clients={clients}
+          onClose={(saved) => {
+            setShowAdd(false);
+            if (saved) void load();
+          }}
+        />
+      )}
+      {editing && (
+        <EditUserModal
+          user={editing}
+          clients={clients}
+          onClose={(saved) => {
+            setEditing(null);
+            if (saved) void load();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function CreateUserModal({
+  clients,
+  onClose,
+}: {
+  clients: Client[];
+  onClose: (saved: boolean) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState<Role>("developer");
+  const [clientId, setClientId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (role === "client" && !clientId) {
+      setError("Linked client is required for client role.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/admin-create-user`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        email,
+        password,
+        display_name: displayName,
+        username: username || null,
+        role,
+        client_id: role === "client" ? clientId : null,
+      }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      let msg = `Failed (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.error) msg = body.error;
+      } catch {
+        /* ignore */
+      }
+      setError(msg);
+      return;
+    }
+    onClose(true);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={() => onClose(false)}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>Add user</h2>
+        <label>
+          <span>Display name</span>
+          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
+        </label>
+        <label>
+          <span>Email</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label>
+          <span>Temporary password (≥ 8 chars)</span>
+          <input type="text" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+        </label>
+        <label>
+          <span>Username (optional)</span>
+          <input value={username} onChange={(e) => setUsername(e.target.value)} />
+        </label>
+        <label>
+          <span>Role</span>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="developer">developer</option>
+            <option value="admin">admin</option>
+            <option value="client">client</option>
+          </select>
+        </label>
+        {role === "client" && (
+          <label>
+            <span>Linked client</span>
+            <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+              <option value="">Select…</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {error && <div className="error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" onClick={() => onClose(false)} disabled={busy}>Cancel</button>
+          <button type="submit" disabled={busy}>{busy ? "Creating…" : "Create user"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function EditUserModal({
+  user,
+  clients,
+  onClose,
+}: {
+  user: User;
+  clients: Client[];
+  onClose: (saved: boolean) => void;
+}) {
+  const [displayName, setDisplayName] = useState(user.display_name);
+  const [username, setUsername] = useState(user.username ?? "");
+  const [role, setRole] = useState<Role>(user.role as Role);
+  const [clientId, setClientId] = useState(user.client_id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (role === "client" && !clientId) {
+      setError("Linked client is required for client role.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const { error: e2 } = await supabase
+      .from("users")
+      .update({
+        display_name: displayName,
+        username: username || null,
+        role,
+        client_id: role === "client" ? clientId : null,
+      })
+      .eq("id", user.id);
+    setBusy(false);
+    if (e2) {
+      setError(e2.message);
+      return;
+    }
+    onClose(true);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={() => onClose(false)}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>Edit user</h2>
+        <p className="muted small">{user.email}</p>
+        <label>
+          <span>Display name</span>
+          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
+        </label>
+        <label>
+          <span>Username</span>
+          <input value={username} onChange={(e) => setUsername(e.target.value)} />
+        </label>
+        <label>
+          <span>Role</span>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="developer">developer</option>
+            <option value="admin">admin</option>
+            <option value="client">client</option>
+          </select>
+        </label>
+        {role === "client" && (
+          <label>
+            <span>Linked client</span>
+            <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+              <option value="">Select…</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {error && <div className="error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" onClick={() => onClose(false)} disabled={busy}>Cancel</button>
+          <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}

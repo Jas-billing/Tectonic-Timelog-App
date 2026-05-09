@@ -1,0 +1,46 @@
+import { NavLink, Outlet } from "react-router-dom";
+import type { ReactNode } from "react";
+import { useAuth } from "../lib/auth";
+
+const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
+  { to: "/admin", icon: "dashboard", label: "Overview", end: true },
+  { to: "/admin/clients", icon: "business_center", label: "Clients" },
+  { to: "/admin/tasks", icon: "assignment", label: "Tasks" },
+  { to: "/admin/users", icon: "group", label: "Users" },
+  { to: "/admin/export", icon: "download", label: "Export" },
+  { to: "/admin/audit-logs", icon: "history_edu", label: "Audit logs" },
+  { to: "/admin/settings", icon: "tune", label: "Settings" },
+];
+
+export function AdminLayout({ children }: { children?: ReactNode }) {
+  const { profile, signOut } = useAuth();
+  return (
+    <div className="admin-shell">
+      <aside className="admin-nav">
+        <div className="admin-brand">
+          <div className="logo">
+            <span className="icon fill">schedule</span>
+          </div>
+          TimeLog
+        </div>
+        <nav>
+          {NAV.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end}>
+              <span className="icon sm">{item.icon}</span>
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="admin-foot">
+          <div className="label-caps">Signed in as</div>
+          <div className="body-sm" style={{ fontWeight: 500 }}>{profile?.display_name}</div>
+          <button type="button" className="ghost" onClick={() => void signOut()} style={{ marginTop: 8 }}>
+            <span className="icon sm">logout</span>
+            Sign out
+          </button>
+        </div>
+      </aside>
+      <main className="admin-main">{children ?? <Outlet />}</main>
+    </div>
+  );
+}
