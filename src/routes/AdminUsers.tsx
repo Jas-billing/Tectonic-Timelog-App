@@ -124,10 +124,42 @@ export function AdminUsers() {
                 <tr key={p.id}>
                   <td>{p.email ?? "—"}</td>
                   <td className="muted small">{new Date(p.created_at).toLocaleString()}</td>
-                  <td>
+                  <td className="row-actions">
                     <button type="button" className="primary" onClick={() => setProvisioning(p)}>
                       <span className="icon sm">person_add</span>
                       Provision
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={async () => {
+                        if (!window.confirm(
+                          `Delete the sign-up request for ${p.email}? Their auth account will be removed and they can request a new magic link.`,
+                        )) return;
+                        const { data: sessionData } = await supabase.auth.getSession();
+                        const token = sessionData.session?.access_token;
+                        const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/delete-pending-user`;
+                        const res = await fetch(url, {
+                          method: "POST",
+                          headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${token}`,
+                          },
+                          body: JSON.stringify({ user_id: p.id }),
+                        });
+                        if (!res.ok) {
+                          let msg = `Failed (${res.status})`;
+                          try { const body = await res.json(); if (body?.error) msg = body.error; } catch (_e) { /* ignore */ }
+                          toast.show(`Delete failed: ${msg}`, "error");
+                          return;
+                        }
+                        toast.show(`Removed ${p.email}. They can sign up again.`, "success");
+                        void loadPending();
+                      }}
+                      title="Delete this pending request"
+                    >
+                      <span className="icon sm">delete</span>
+                      Delete
                     </button>
                   </td>
                 </tr>
