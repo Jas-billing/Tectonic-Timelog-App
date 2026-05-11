@@ -15,6 +15,19 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [magicLinkSent, setMagicLinkSent] = useState(false);
 
+  // Surface ?error= / #error= params left behind by a failed magic-link click.
+  useEffect(() => {
+    const queryError = new URLSearchParams(window.location.search).get("error_description");
+    const hashError = new URLSearchParams(window.location.hash.slice(1)).get("error_description");
+    const msg = queryError ?? hashError;
+    if (msg) {
+      const decoded = decodeURIComponent(msg.replace(/\+/g, " "));
+      setError(`${decoded}. Request a fresh magic link below.`);
+      // Clear the broken URL so a refresh doesn't keep showing the error.
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
   useEffect(() => {
     if (loading) return;
     // Authenticated user with no profile → pending approval.
