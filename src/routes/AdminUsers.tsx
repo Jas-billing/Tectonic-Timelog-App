@@ -60,6 +60,13 @@ export function AdminUsers() {
     void loadPending();
   }, [load, loadPending]);
 
+  // Re-poll pending users every 30s so new magic-link signups appear without
+  // a manual refresh.
+  useEffect(() => {
+    const id = window.setInterval(() => void loadPending(), 30_000);
+    return () => window.clearInterval(id);
+  }, [loadPending]);
+
   const clientById = useMemo(() => {
     const m = new Map<string, Client>();
     for (const c of clients) m.set(c.id, c);

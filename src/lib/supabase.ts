@@ -14,10 +14,12 @@ export const supabase = createClient<Database>(url, anonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    // Magic-link callbacks land on the app with `#access_token=...` in the URL;
-    // letting supabase-js consume that hash signs the user in transparently.
+    // PKCE flow: magic-link redirects back with `?code=...` in the query
+    // string, which survives our catch-all router redirect better than the
+    // older `#access_token=...` hash did. supabase-js exchanges the code for
+    // a session on app load.
     detectSessionInUrl: true,
-    flowType: "implicit",
+    flowType: "pkce",
   },
 });
 

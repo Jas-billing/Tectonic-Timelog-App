@@ -39,7 +39,9 @@ export function LoginPage() {
       if (mode === "password") {
         await signIn(email, password);
       } else {
-        const redirectTo = `${window.location.origin}/`;
+        // Land on /login so supabase-js can consume the `?code=` query param
+        // before any router redirect strips the URL.
+        const redirectTo = `${window.location.origin}/login`;
         const { error: e2 } = await supabase.auth.signInWithOtp({
           email,
           options: { emailRedirectTo: redirectTo, shouldCreateUser: true },
