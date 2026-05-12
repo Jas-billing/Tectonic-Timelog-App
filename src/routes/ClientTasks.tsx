@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { StatusChip } from "../components/StatusChip";
+import { NotificationBell } from "../components/NotificationBell";
 import { PRIORITIES, STATUSES, STATUS_LABELS, isOverdue, type Priority, type Status, type WorkItem, type TaskClass } from "../lib/workItems";
 
 export function ClientTasks() {
@@ -89,6 +90,7 @@ export function ClientTasks() {
           <span className="badge">Tasks</span>
         </div>
         <div className="topbar-right">
+          <NotificationBell />
           <button type="button" onClick={() => navigate("/client")}>
             <span className="icon sm">analytics</span> Hours
           </button>

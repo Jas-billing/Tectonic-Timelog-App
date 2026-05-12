@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./lib/auth";
 import { SettingsProvider } from "./lib/settings";
 import { ToastProvider } from "./lib/toast";
+import { NotificationsProvider } from "./lib/notificationsCenter";
 import { registerNotificationSw } from "./lib/sw";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AdminLayout } from "./components/AdminLayout";
@@ -22,6 +23,7 @@ import { DeveloperTasks } from "./routes/DeveloperTasks";
 import { TaskDetail } from "./routes/TaskDetail";
 import { ClientTasks } from "./routes/ClientTasks";
 import { AdminTasksBoard } from "./routes/AdminTasksBoard";
+import { NotificationsPage } from "./routes/Notifications";
 import { FEATURES } from "./lib/features";
 import "./App.css";
 
@@ -40,6 +42,7 @@ export default function App() {
     <ToastProvider>
       <AuthProvider>
         <SettingsProvider>
+        <NotificationsProvider>
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
@@ -74,6 +77,14 @@ export default function App() {
             </Route>
             {FEATURES.WORK_ITEMS && (
               <>
+                <Route
+                  path="/notifications"
+                  element={
+                    <ProtectedRoute allow={["developer", "admin", "client"]}>
+                      <NotificationsPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/tasks"
                   element={
@@ -111,6 +122,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </BrowserRouter>
+        </NotificationsProvider>
         </SettingsProvider>
       </AuthProvider>
     </ToastProvider>

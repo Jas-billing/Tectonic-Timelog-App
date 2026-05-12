@@ -19,6 +19,7 @@ import { ChangePasswordModal } from "../components/ChangePasswordModal";
 import { useSearchParams } from "react-router-dom";
 import { FEATURES } from "../lib/features";
 import { DeveloperTabs } from "../components/DeveloperTabs";
+import { NotificationBell } from "../components/NotificationBell";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -246,6 +247,7 @@ export function DeveloperDashboard() {
           <span className="badge">Developer</span>
         </div>
         <div className="topbar-right">
+          <NotificationBell />
           <button
             type="button"
             className="ghost"

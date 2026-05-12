@@ -3,6 +3,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "../lib/auth";
 import { ChangePasswordModal } from "./ChangePasswordModal";
+import { NotificationBell } from "./NotificationBell";
 import { FEATURES } from "../lib/features";
 
 const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
@@ -51,7 +52,14 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
           </button>
         </div>
       </aside>
-      <main className="admin-main">{children ?? <Outlet />}</main>
+      <main className="admin-main">
+        {FEATURES.WORK_ITEMS && (
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: -16 }}>
+            <NotificationBell />
+          </div>
+        )}
+        {children ?? <Outlet />}
+      </main>
       {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
     </div>
   );

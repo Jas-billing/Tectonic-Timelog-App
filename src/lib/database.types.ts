@@ -303,6 +303,48 @@ export type Database = {
         };
         Relationships: [];
       };
+      notifications: {
+        Row: {
+          id: string;
+          recipient_id: string;
+          client_id: string | null;
+          work_item_id: string | null;
+          actor_id: string | null;
+          event_type: string;
+          title: string;
+          body: string | null;
+          is_read: boolean;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          recipient_id: string;
+          client_id?: string | null;
+          work_item_id?: string | null;
+          actor_id?: string | null;
+          event_type: string;
+          title: string;
+          body?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          recipient_id?: string;
+          client_id?: string | null;
+          work_item_id?: string | null;
+          actor_id?: string | null;
+          event_type?: string;
+          title?: string;
+          body?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       work_item_activity: {
         Row: {
           id: string;
@@ -575,6 +617,8 @@ export type Database = {
         Args: { p_client_id?: string | null; p_assignee_id?: string | null };
         Returns: { week_start: string; completed: number }[];
       };
+      mark_all_notifications_read: { Args: Record<string, never>; Returns: number };
+      mark_client_notifications_read: { Args: { p_client_id: string }; Returns: number };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

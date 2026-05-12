@@ -722,6 +722,85 @@ section { margin-bottom: var(--xxl); }
   border-color: transparent;
 }
 
+/* Notification bell + dropdown */
+.bell-wrap { display: inline-block; }
+.bell-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translate(35%, -35%);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--error);
+  color: var(--on-error);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.bell-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 360px;
+  max-height: 480px;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  z-index: 90;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.bell-dropdown-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
+}
+.bell-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+.bell-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--outline-variant);
+  cursor: pointer;
+}
+.bell-list li:hover { background: var(--surface-container); }
+.bell-list li:last-child { border-bottom: none; }
+.bell-list li.unread { background: var(--surface-container-low); }
+.bell-list li.unread .body { font-weight: 600; }
+
+/* Notifications page list */
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notif-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--outline-variant);
+  cursor: pointer;
+}
+.notif-row:last-child { border-bottom: none; }
+.notif-row:hover { background: var(--surface-container); }
+.notif-row.unread { background: var(--surface-container-low); }
+.notif-row.unread > div > div:first-child { font-weight: 700; }
+
 /* Developer tab nav */
 .dev-tabs {
   display: inline-flex;

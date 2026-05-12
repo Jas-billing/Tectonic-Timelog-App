@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { StatusChip } from "../components/StatusChip";
 import { DeveloperTabs } from "../components/DeveloperTabs";
+import { NotificationBell } from "../components/NotificationBell";
 import { isOverdue, STATUSES, PRIORITIES, STATUS_LABELS, type Status } from "../lib/workItems";
 import type { Database } from "../lib/database.types";
 
@@ -118,6 +119,7 @@ export function DeveloperTasks() {
           <span className="badge">Developer</span>
         </div>
         <div className="topbar-right">
+          <NotificationBell />
           <span className="muted">{profile?.display_name}</span>
           <button type="button" className="ghost" onClick={() => void signOut()}>
             <span className="icon sm">logout</span>Sign out
