@@ -8,12 +8,14 @@ import type { Database } from "../lib/database.types";
 
 type WorkItem = Database["public"]["Tables"]["work_items"]["Row"];
 type Client = Database["public"]["Tables"]["clients"]["Row"];
+type Checklist = Database["public"]["Tables"]["work_item_checklist_items"]["Row"];
 
 export function DeveloperTasks() {
   const { profile, signOut } = useAuth();
   const navigate = useNavigate();
   const [items, setItems] = useState<WorkItem[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [checklistByItem, setChecklistByItem] = useState<Map<string, { done: number; total: number }>>(new Map());
   const [statusFilter, setStatusFilter] = useState<Set<Status>>(new Set(STATUSES.filter((s) => s !== "done" && s !== "cancelled")));
   const [priorityFilter, setPriorityFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -33,8 +35,28 @@ export function DeveloperTasks() {
       supabase.from("clients").select("*").order("name"),
     ]);
     if (e) setError(e.message);
-    setItems(data ?? []);
+    const list = (data ?? []) as WorkItem[];
+    setItems(list);
     setClients(cs ?? []);
+
+    // Bulk-fetch checklist for visible items.
+    if (list.length > 0) {
+      const ids = list.map((x) => x.id);
+      const { data: cl } = await supabase
+        .from("work_item_checklist_items")
+        .select("work_item_id, is_checked")
+        .in("work_item_id", ids);
+      const m = new Map<string, { done: number; total: number }>();
+      for (const c of (cl ?? []) as Pick<Checklist, "work_item_id" | "is_checked">[]) {
+        const entry = m.get(c.work_item_id) ?? { done: 0, total: 0 };
+        entry.total += 1;
+        if (c.is_checked) entry.done += 1;
+        m.set(c.work_item_id, entry);
+      }
+      setChecklistByItem(m);
+    } else {
+      setChecklistByItem(new Map());
+    }
     setLoading(false);
   }, [profile]);
 
@@ -86,7 +108,11 @@ export function DeveloperTasks() {
           <span className="badge">Tasks</span>
         </div>
         <div className="topbar-right">
-          <Link to="/dashboard" className="ghost" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 6, color: "var(--on-surface)", textDecoration: "none" }}>
+          <Link
+            to="/dashboard"
+            className="ghost"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 6, color: "var(--on-surface)", textDecoration: "none" }}
+          >
             <span className="icon sm">schedule</span> Timer
           </Link>
           <span className="muted">{profile?.display_name}</span>
@@ -97,77 +123,126 @@ export function DeveloperTasks() {
       </header>
 
       <main>
-        <section>
-          <div className="section-head">
-            <h2>Your work items</h2>
-          </div>
-          {error && <div className="error">{error}</div>}
+        <div style={{ marginBottom: 16 }}>
+          <h2 style={{ margin: 0 }}>Your work items</h2>
+          <p className="muted">
+            {filtered.length} of {items.length} {items.length === 1 ? "item" : "items"} match these filters.
+          </p>
+        </div>
 
-          <div className="filter-row">
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: "1 1 auto" }}>
-              <span className="label-caps">Status</span>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {STATUSES.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={statusFilter.has(s) ? "primary" : "ghost"}
-                    onClick={() => toggleStatus(s)}
-                    style={{ padding: "4px 10px", fontSize: 12 }}
-                  >
-                    <StatusChip status={s} />
-                  </button>
-                ))}
-              </div>
+        {error && <div className="error">{error}</div>}
+
+        <div className="filter-row">
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: "1 1 auto" }}>
+            <span className="label-caps">Status</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {STATUSES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={statusFilter.has(s) ? "primary" : ""}
+                  onClick={() => toggleStatus(s)}
+                  style={{ padding: "4px 10px", fontSize: 12 }}
+                >
+                  {s.replace("_", " ")}
+                </button>
+              ))}
             </div>
-            <label>
-              <span>Priority</span>
-              <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
-                <option value="">All</option>
-                {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </label>
           </div>
+          <label>
+            <span>Priority</span>
+            <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+              <option value="">All</option>
+              {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+        </div>
 
-          {grouped.size === 0 ? (
-            <div className="empty">No work items match these filters.</div>
-          ) : (
-            Array.from(grouped.entries()).map(([clientId, list]) => (
-              <div key={clientId} style={{ marginBottom: 24 }}>
-                <h3 style={{ marginBottom: 12, fontSize: 16, fontWeight: 600 }}>
-                  {clientById.get(clientId)?.name ?? "Unknown client"}
-                  <span className="muted small" style={{ marginLeft: 8 }}>({list.length})</span>
-                </h3>
-                <div style={{ display: "grid", gap: 8 }}>
-                  {list.map((it) => (
-                    <div
-                      key={it.id}
-                      className="card-surface"
-                      style={{ padding: 14, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}
-                      onClick={() => navigate(`/tasks/${it.id}`)}
-                    >
-                      <div style={{ flex: 1 }}>
-                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
+        {grouped.size === 0 ? (
+          <div className="empty">No work items match these filters.</div>
+        ) : (
+          Array.from(grouped.entries()).map(([clientId, list]) => {
+            const client = clientById.get(clientId);
+            return (
+              <section key={clientId} style={{ marginBottom: 32 }}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12 }}>
+                  <div style={{ width: 32, height: 32, borderRadius: 8, background: "var(--primary-container)", color: "var(--primary)", display: "grid", placeItems: "center" }}>
+                    <span className="icon sm">business_center</span>
+                  </div>
+                  <h3 style={{ margin: 0, fontSize: 18 }}>{client?.name ?? "Unknown client"}</h3>
+                  <span className="status-chip" style={{ background: "var(--surface-container-high)", color: "var(--primary)" }}>
+                    {list.length} {list.length === 1 ? "task" : "tasks"}
+                  </span>
+                </div>
+
+                <div className="wi-grid">
+                  {list.map((it) => {
+                    const checklist = checklistByItem.get(it.id);
+                    const pct = checklist && checklist.total > 0 ? Math.round((checklist.done / checklist.total) * 100) : null;
+                    const due = it.due_date ? new Date(it.due_date) : null;
+                    return (
+                      <article key={it.id} className="wi-card" onClick={() => navigate(`/tasks/${it.id}`)}>
+                        <div className={`edge ${it.status}`} />
+                        <div className="wi-chips">
                           <StatusChip status={it.status} />
                           {it.priority && (
-                            <span className="status-chip" style={{ background: "var(--warn-bg)", color: "var(--warn-text)", fontSize: 10 }}>{it.priority}</span>
-                          )}
-                          {isOverdue(it) && (
-                            <span className="status-chip" style={{ background: "var(--error-container)", color: "var(--on-error-container)", fontSize: 10 }}>overdue</span>
+                            <span
+                              className="status-chip"
+                              style={{
+                                background: it.priority === "urgent" ? "var(--error-container)" : "var(--warn-bg)",
+                                color: it.priority === "urgent" ? "var(--on-error-container)" : "var(--warn-text)",
+                                fontSize: 10,
+                              }}
+                            >
+                              {it.priority}
+                            </span>
                           )}
                         </div>
-                        <div style={{ fontWeight: 600 }}>{it.title}</div>
-                        <div className="muted small" style={{ marginTop: 4 }}>
-                          {it.due_date ? `Due ${new Date(it.due_date).toLocaleDateString()}` : "No due date"}
+                        <h4>{it.title}</h4>
+                        {it.description && (
+                          <p className="muted small" style={{ margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                            {it.description}
+                          </p>
+                        )}
+                        {checklist && checklist.total > 0 && (
+                          <>
+                            <div className="wi-progress-row">
+                              <span>Progress {checklist.done}/{checklist.total}</span>
+                              <span>{pct}%</span>
+                            </div>
+                            <div className="wi-progress-bar">
+                              <div className="fill" style={{ width: `${pct ?? 0}%` }} />
+                            </div>
+                          </>
+                        )}
+                        <div className="wi-card-foot">
+                          <span className={`due${isOverdue(it) ? " overdue" : ""}`}>
+                            <span className="icon sm">calendar_today</span>
+                            {due ? due.toLocaleDateString() : "No due date"}
+                          </span>
+                          {it.assignee_id === profile?.id && it.status !== "done" && it.status !== "cancelled" && (
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/dashboard?start_work_item=${it.id}&client=${it.client_id}`);
+                              }}
+                              style={{ background: "var(--secondary)", borderColor: "var(--secondary)", color: "var(--on-secondary)", padding: "6px 10px", fontSize: 12 }}
+                            >
+                              <span className="icon sm">play_arrow</span>
+                              Start
+                            </button>
+                          )}
                         </div>
-                      </div>
-                    </div>
-                  ))}
+                      </article>
+                    );
+                  })}
                 </div>
-              </div>
-            ))
-          )}
-        </section>
+              </section>
+            );
+          })
+        )}
       </main>
     </div>
   );
