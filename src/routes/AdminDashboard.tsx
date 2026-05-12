@@ -158,30 +158,56 @@ export function AdminDashboard() {
     toast.show("Filters applied.", "info");
   }
 
-  // Poll client-originated activity every 60s so admin sees new client task
-  // creations/comments/edits without manual refresh.
+  // Realtime: subscribe to UNREAD admin notifications so client-originated
+  // events appear instantly in the overview panel. Hides as soon as marked
+  // read so the panel acts like an inbox of actionable items.
   useEffect(() => {
     if (!FEATURES.WORK_ITEMS) return;
     let cancelled = false;
     async function load() {
-      // Get IDs of client users first, then fetch activity by those actors.
-      const { data: cu } = await supabase.from("users").select("id").eq("role", "client");
-      const clientIds = (cu ?? []).map((u) => (u as { id: string }).id);
-      if (clientIds.length === 0) {
-        if (!cancelled) setClientActivity([]);
-        return;
-      }
-      const { data } = await supabase
-        .from("work_item_activity")
+      const me = (await supabase.auth.getUser()).data.user?.id;
+      if (!me) return;
+      // Map notifications back to work_item_activity-like rows so the existing
+      // UI keeps working: only show unread notifications surfaced as activity.
+      const { data: notifs } = await supabase
+        .from("notifications")
         .select("*")
-        .in("actor_id", clientIds)
+        .eq("recipient_id", me)
+        .eq("is_read", false)
         .order("created_at", { ascending: false })
         .limit(20);
-      if (!cancelled) setClientActivity(data ?? []);
+      if (cancelled) return;
+      const rows: WorkItemActivity[] = (notifs ?? [])
+        .filter((n) => n.work_item_id)
+        .map((n) => ({
+          id: n.id,
+          work_item_id: n.work_item_id as string,
+          actor_id: n.actor_id,
+          kind: n.event_type === "work_item_created_by_client" ? "created"
+            : n.event_type === "work_item_comment_added" ? "comment_added"
+            : n.event_type === "work_item_status_changed" ? "status_changed"
+            : n.event_type === "work_item_due_date_changed" ? "due_changed"
+            : n.event_type === "work_item_priority_changed" ? "priority_changed"
+            : n.event_type === "work_item_checklist_item_completed" ? "checklist_completed"
+            : "updated",
+          details: { title: n.title, preview: n.body },
+          created_at: n.created_at,
+        } as unknown as WorkItemActivity));
+      setClientActivity(rows);
     }
     void load();
-    const id = window.setInterval(() => void load(), 60_000);
-    return () => { cancelled = true; window.clearInterval(id); };
+    const channel = supabase
+      .channel("admin-overview-notifs")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications" },
+        () => void load(),
+      )
+      .subscribe();
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
   }, []);
   function resetFilters() {
     setDraft(EMPTY_FILTERS);
@@ -206,10 +232,10 @@ export function AdminDashboard() {
         <section style={{ marginBottom: 24 }}>
           <div className="section-head">
             <h2>
-              Client activity
-              <span className="status-chip" style={{ marginLeft: 8, background: "var(--primary-container)", color: "var(--primary)" }}>{clientActivity.length}</span>
+              Unread notifications
+              <span className="status-chip" style={{ marginLeft: 8, background: "var(--primary)", color: "var(--on-primary)" }}>{clientActivity.length}</span>
             </h2>
-            <Link to="/admin/tasks-board" style={{ fontSize: 13, color: "var(--primary)" }}>View task board →</Link>
+            <Link to="/admin/notifications" style={{ fontSize: 13, color: "var(--primary)" }}>View all →</Link>
           </div>
           <div className="card-surface" style={{ padding: 12 }}>
             <div className="activity-feed">

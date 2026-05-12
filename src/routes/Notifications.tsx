@@ -168,6 +168,7 @@ export function NotificationsPage() {
   }
 
   if (loading) return <div className="page-loading">Loading…</div>;
+  const isAdmin = profile?.role === "admin";
 
   // Group for non-admin: by category. For admin: by client → optionally by category.
   const groupedByCategory = (list: Notification[]): Record<Category, Notification[]> => {
@@ -176,8 +177,8 @@ export function NotificationsPage() {
     return r;
   };
 
-  return (
-    <div className="page">
+  const content = (
+    <>
       <header className="topbar">
         <div>
           <h1 style={{ margin: 0, color: "var(--primary)" }}>Notifications</h1>
@@ -293,8 +294,10 @@ export function NotificationsPage() {
           )}
         </section>
       </div>
-    </div>
+    </>
   );
+
+  return isAdmin ? <>{content}</> : <div className="page">{content}</div>;
 }
 
 function AdminGroupedFeed({

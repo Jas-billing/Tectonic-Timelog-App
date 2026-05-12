@@ -619,6 +619,10 @@ export type Database = {
       };
       mark_all_notifications_read: { Args: Record<string, never>; Returns: number };
       mark_client_notifications_read: { Args: { p_client_id: string }; Returns: number };
+      get_user_directory: {
+        Args: { p_ids: string[] };
+        Returns: { id: string; display_name: string; role: string }[];
+      };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

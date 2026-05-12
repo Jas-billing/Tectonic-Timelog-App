@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../lib/auth";
 import {
   EVENT_ICONS,
   EVENT_LABELS,
@@ -23,9 +24,11 @@ function relativeTime(iso: string): string {
 
 export function NotificationBell() {
   const { enabled, unread, recent, refresh } = useNotifications();
+  const { profile } = useAuth();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
+  const viewAllHref = profile?.role === "admin" ? "/admin/notifications" : "/notifications";
 
   useEffect(() => {
     if (!open) return;
@@ -65,7 +68,7 @@ export function NotificationBell() {
         <div className="bell-dropdown">
           <div className="bell-dropdown-head">
             <strong>Notifications</strong>
-            <Link to="/notifications" onClick={() => setOpen(false)} style={{ fontSize: 13, color: "var(--primary)" }}>
+            <Link to={viewAllHref} onClick={() => setOpen(false)} style={{ fontSize: 13, color: "var(--primary)" }}>
               View all
             </Link>
           </div>

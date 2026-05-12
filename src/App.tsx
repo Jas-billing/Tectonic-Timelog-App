@@ -72,7 +72,10 @@ export default function App() {
               <Route path="audit-logs" element={<AdminAuditLogs />} />
               <Route path="settings" element={<AdminSettings />} />
               {FEATURES.WORK_ITEMS && (
-                <Route path="tasks-board" element={<AdminTasksBoard />} />
+                <>
+                  <Route path="tasks-board" element={<AdminTasksBoard />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                </>
               )}
             </Route>
             {FEATURES.WORK_ITEMS && (

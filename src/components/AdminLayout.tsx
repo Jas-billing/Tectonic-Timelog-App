@@ -11,7 +11,10 @@ const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
   { to: "/admin/clients", icon: "business_center", label: "Clients" },
   { to: "/admin/tasks", icon: "category", label: "Task classes" },
   ...(FEATURES.WORK_ITEMS
-    ? [{ to: "/admin/tasks-board", icon: "view_kanban", label: "Tasks board" }]
+    ? [
+        { to: "/admin/tasks-board", icon: "view_kanban", label: "Tasks board" },
+        { to: "/admin/notifications", icon: "notifications", label: "Notifications" },
+      ]
     : []),
   { to: "/admin/users", icon: "group", label: "Users" },
   { to: "/admin/export", icon: "download", label: "Export" },

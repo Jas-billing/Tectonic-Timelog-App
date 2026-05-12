@@ -51,6 +51,7 @@ export function TaskDetail() {
   const [links, setLinks] = useState<WorkItemLink[]>([]);
   const [activity, setActivity] = useState<WorkItemActivity[]>([]);
   const [users, setUsers] = useState<Map<string, string>>(new Map());
+  const [developers, setDevelopers] = useState<{ id: string; display_name: string }[]>([]);
   const [newComment, setNewComment] = useState("");
   const [newChecklist, setNewChecklist] = useState("");
   const [newLinkLabel, setNewLinkLabel] = useState("");
@@ -68,14 +69,12 @@ export function TaskDetail() {
       { data: cl },
       { data: cm },
       { data: lk },
-      { data: us },
       { data: act },
     ] = await Promise.all([
       supabase.from("work_items").select("*").eq("id", id).maybeSingle(),
       supabase.from("work_item_checklist_items").select("*").eq("work_item_id", id).order("position"),
       supabase.from("work_item_comments").select("*").eq("work_item_id", id).order("created_at"),
       supabase.from("work_item_external_links").select("*").eq("work_item_id", id).order("created_at"),
-      supabase.from("users").select("id, display_name, role"),
       supabase.from("work_item_activity").select("*").eq("work_item_id", id).order("created_at", { ascending: false }).limit(50),
     ]);
     if (ie) setError(ie.message);
@@ -85,17 +84,41 @@ export function TaskDetail() {
     setComments(cm ?? []);
     setLinks(lk ?? []);
     setActivity(act ?? []);
-    const m = new Map<string, string>();
-    for (const u of us ?? []) {
-      const row = u as { id: string; display_name: string; role: string };
-      // Clients shouldn't see actual names of dev/admin per PRD; render a role label instead.
-      if (profile?.role === "client" && row.role !== "client" && row.id !== profile.id) {
-        m.set(row.id, row.role === "admin" ? "Admin" : "Team member");
-      } else {
-        m.set(row.id, row.display_name);
-      }
+
+    // Collect all user IDs we need names for (commenters, activity actors,
+    // assignee, creator, checklist completers) and resolve via the SECURITY
+    // DEFINER directory RPC so non-admin viewers can still see commenter names.
+    const ids = new Set<string>();
+    for (const c of cm ?? []) ids.add((c as { user_id: string }).user_id);
+    for (const a of act ?? []) {
+      const r = a as { actor_id: string | null };
+      if (r.actor_id) ids.add(r.actor_id);
     }
-    setUsers(m);
+    for (const cl2 of cl ?? []) {
+      const r = cl2 as { checked_by: string | null };
+      if (r.checked_by) ids.add(r.checked_by);
+    }
+    for (const lk2 of lk ?? []) ids.add((lk2 as { added_by: string }).added_by);
+    if (itm) {
+      ids.add(itm.created_by);
+      if (itm.assignee_id) ids.add(itm.assignee_id);
+    }
+    if (ids.size > 0) {
+      const { data: dir } = await supabase.rpc("get_user_directory", { p_ids: Array.from(ids) });
+      const m = new Map<string, string>();
+      for (const u of (dir ?? []) as { id: string; display_name: string; role: string }[]) {
+        // Clients shouldn't see actual names of dev/admin per PRD; render a role label instead.
+        if (profile?.role === "client" && u.role !== "client" && u.id !== profile.id) {
+          m.set(u.id, u.role === "admin" ? "Admin" : "Team member");
+        } else {
+          m.set(u.id, u.display_name);
+        }
+      }
+      setUsers(m);
+    } else {
+      setUsers(new Map());
+    }
+
     if (itm) {
       const [{ data: c }, { data: cls }] = await Promise.all([
         supabase.from("clients").select("id, name").eq("id", itm.client_id).maybeSingle(),
@@ -103,6 +126,17 @@ export function TaskDetail() {
       ]);
       setClient(c as { id: string; name: string } | null);
       setClasses(cls ?? []);
+    }
+
+    // Admin needs a developer list to assign tasks. Loaded once per visit.
+    if (profile?.role === "admin") {
+      const { data: devs } = await supabase
+        .from("users")
+        .select("id, display_name")
+        .in("role", ["developer", "admin"])
+        .eq("is_active", true)
+        .order("display_name");
+      setDevelopers((devs ?? []) as { id: string; display_name: string }[]);
     }
     setLoading(false);
   }, [id, profile]);
@@ -115,7 +149,7 @@ export function TaskDetail() {
     return { done, total: checklist.length, pct: Math.round((done / checklist.length) * 100) };
   }, [checklist]);
 
-  async function setField<K extends "status" | "priority" | "due_date" | "title" | "description" | "task_class_id">(key: K, value: WorkItem[K]) {
+  async function setField<K extends "status" | "priority" | "due_date" | "title" | "description" | "task_class_id" | "assignee_id">(key: K, value: WorkItem[K]) {
     if (!item) return;
     const update: Partial<WorkItem> = { [key]: value };
     const { error: e } = await supabase.from("work_items").update(update).eq("id", item.id);
@@ -329,15 +363,27 @@ export function TaskDetail() {
                   <span>{taskClass?.name ?? "—"}</span>
                 )}
               </div>
-              {showAssignee && item.assignee_id && (
+              {showAssignee && (
                 <div className="field">
                   <span className="label-caps">Assignee</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ width: 24, height: 24, borderRadius: "50%", background: "var(--primary-container)", color: "var(--primary)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 600 }}>
-                      {initials(users.get(item.assignee_id) ?? "?")}
-                    </span>
-                    <span>{users.get(item.assignee_id) ?? "—"}</span>
-                  </div>
+                  {profile?.role === "admin" ? (
+                    <select
+                      value={item.assignee_id ?? ""}
+                      onChange={(e) => void setField("assignee_id", e.target.value || null)}
+                    >
+                      <option value="">Unassigned</option>
+                      {developers.map((d) => <option key={d.id} value={d.id}>{d.display_name}</option>)}
+                    </select>
+                  ) : item.assignee_id ? (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 24, height: 24, borderRadius: "50%", background: "var(--primary-container)", color: "var(--primary)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 600 }}>
+                        {initials(users.get(item.assignee_id) ?? "?")}
+                      </span>
+                      <span>{users.get(item.assignee_id) ?? "—"}</span>
+                    </div>
+                  ) : (
+                    <span className="muted">Unassigned</span>
+                  )}
                 </div>
               )}
             </div>
