@@ -4,6 +4,8 @@ import { useAuth } from "../lib/auth";
 import { downloadCsv, toCsv } from "../lib/csv";
 import { startOfMonthIstUtc, startOfWeekIstUtc } from "../lib/timezone";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
+import { Link } from "react-router-dom";
+import { FEATURES } from "../lib/features";
 import type { Database } from "../lib/database.types";
 
 type SummaryRow =
@@ -160,6 +162,11 @@ export function ClientDashboard() {
           <span className="badge">Client</span>
         </div>
         <div className="topbar-right">
+          {FEATURES.WORK_ITEMS && (
+            <Link to="/client/tasks" className="ghost" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 6, color: "var(--on-surface)", textDecoration: "none" }}>
+              <span className="icon sm">checklist</span> Tasks
+            </Link>
+          )}
           <span className="muted">{profile?.display_name}</span>
           <button type="button" className="ghost" onClick={() => setChangingPw(true)} title="Change password">
             <span className="icon sm">key</span>

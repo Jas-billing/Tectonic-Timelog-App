@@ -186,6 +186,7 @@ export type Database = {
           updated_at: string;
           updated_by: string | null;
           user_id: string;
+          linked_work_item_id: string | null;
         };
         Insert: {
           auto_stop_deadline?: string | null;
@@ -215,6 +216,7 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           user_id: string;
+          linked_work_item_id?: string | null;
         };
         Update: {
           auto_stop_deadline?: string | null;
@@ -244,6 +246,156 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
           user_id?: string;
+        };
+        Relationships: [];
+      };
+      work_items: {
+        Row: {
+          id: string;
+          client_id: string;
+          parent_task_id: string | null;
+          title: string;
+          description: string | null;
+          status: string;
+          priority: string | null;
+          due_date: string | null;
+          assignee_id: string | null;
+          created_by: string;
+          custom_fields: Json | null;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          client_id: string;
+          parent_task_id?: string | null;
+          title: string;
+          description?: string | null;
+          status?: string;
+          priority?: string | null;
+          due_date?: string | null;
+          assignee_id?: string | null;
+          created_by: string;
+          custom_fields?: Json | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          client_id?: string;
+          parent_task_id?: string | null;
+          title?: string;
+          description?: string | null;
+          status?: string;
+          priority?: string | null;
+          due_date?: string | null;
+          assignee_id?: string | null;
+          created_by?: string;
+          custom_fields?: Json | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      work_item_checklist_items: {
+        Row: {
+          id: string;
+          work_item_id: string;
+          label: string;
+          is_checked: boolean;
+          checked_by: string | null;
+          checked_at: string | null;
+          position: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          work_item_id: string;
+          label: string;
+          is_checked?: boolean;
+          checked_by?: string | null;
+          checked_at?: string | null;
+          position?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          work_item_id?: string;
+          label?: string;
+          is_checked?: boolean;
+          checked_by?: string | null;
+          checked_at?: string | null;
+          position?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      work_item_tags: {
+        Row: { id: string; work_item_id: string; tag: string };
+        Insert: { id?: string; work_item_id: string; tag: string };
+        Update: { id?: string; work_item_id?: string; tag?: string };
+        Relationships: [];
+      };
+      work_item_dependencies: {
+        Row: { id: string; work_item_id: string; depends_on_id: string; created_at: string };
+        Insert: { id?: string; work_item_id: string; depends_on_id: string; created_at?: string };
+        Update: { id?: string; work_item_id?: string; depends_on_id?: string; created_at?: string };
+        Relationships: [];
+      };
+      work_item_external_links: {
+        Row: {
+          id: string;
+          work_item_id: string;
+          label: string;
+          url: string;
+          added_by: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          work_item_id: string;
+          label: string;
+          url: string;
+          added_by: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          work_item_id?: string;
+          label?: string;
+          url?: string;
+          added_by?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      work_item_comments: {
+        Row: {
+          id: string;
+          work_item_id: string;
+          user_id: string;
+          body: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          work_item_id: string;
+          user_id: string;
+          body: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          work_item_id?: string;
+          user_id?: string;
+          body?: string;
+          created_at?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -349,6 +501,49 @@ export type Database = {
       resume_session: {
         Args: { p_session_id: string };
         Returns: void;
+      };
+      work_items_status_counts: {
+        Args: {
+          p_client_id?: string | null;
+          p_status?: string[] | null;
+          p_priority?: string[] | null;
+          p_assignee_id?: string | null;
+          p_due_from?: string | null;
+          p_due_to?: string | null;
+          p_created_from?: string | null;
+          p_created_to?: string | null;
+        };
+        Returns: { status: string; count: number }[];
+      };
+      work_items_assignee_counts: {
+        Args: {
+          p_client_id?: string | null;
+          p_status?: string[] | null;
+          p_priority?: string[] | null;
+          p_assignee_id?: string | null;
+          p_due_from?: string | null;
+          p_due_to?: string | null;
+          p_created_from?: string | null;
+          p_created_to?: string | null;
+        };
+        Returns: { assignee_id: string | null; display_name: string; status: string; count: number }[];
+      };
+      work_items_client_counts: {
+        Args: {
+          p_client_id?: string | null;
+          p_status?: string[] | null;
+          p_priority?: string[] | null;
+          p_assignee_id?: string | null;
+          p_due_from?: string | null;
+          p_due_to?: string | null;
+          p_created_from?: string | null;
+          p_created_to?: string | null;
+        };
+        Returns: { client_id: string; client_name: string; status: string; count: number }[];
+      };
+      work_items_completion_rate: {
+        Args: { p_client_id?: string | null; p_assignee_id?: string | null };
+        Returns: { week_start: string; completed: number }[];
       };
     };
     Enums: { [_ in never]: never };

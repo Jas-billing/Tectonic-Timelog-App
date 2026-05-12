@@ -3,11 +3,15 @@ import { NavLink, Outlet } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "../lib/auth";
 import { ChangePasswordModal } from "./ChangePasswordModal";
+import { FEATURES } from "../lib/features";
 
 const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
   { to: "/admin", icon: "dashboard", label: "Overview", end: true },
   { to: "/admin/clients", icon: "business_center", label: "Clients" },
-  { to: "/admin/tasks", icon: "assignment", label: "Tasks" },
+  { to: "/admin/tasks", icon: "assignment", label: "Task categories" },
+  ...(FEATURES.WORK_ITEMS
+    ? [{ to: "/admin/tasks-board", icon: "view_kanban", label: "Tasks board" }]
+    : []),
   { to: "/admin/users", icon: "group", label: "Users" },
   { to: "/admin/export", icon: "download", label: "Export" },
   { to: "/admin/audit-logs", icon: "history_edu", label: "Audit logs" },

@@ -16,6 +16,8 @@ import { stopReasonLabel } from "../lib/labels";
 import { maybeRequestNotificationPermission } from "../lib/notifications";
 import { testNotification } from "../lib/sw";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
+import { Link, useSearchParams } from "react-router-dom";
+import { FEATURES } from "../lib/features";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -50,6 +52,8 @@ export function DeveloperDashboard() {
   const [loading, setLoading] = useState(true);
   const [showStart, setShowStart] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
+  const [startPrefill, setStartPrefill] = useState<{ workItemId: string; clientId: string } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [extension, setExtension] = useState<{
     session: Session;
@@ -59,6 +63,19 @@ export function DeveloperDashboard() {
   useEffect(() => {
     void maybeRequestNotificationPermission();
   }, []);
+
+  // Honor the ?start_work_item=…&client=… deep link from a task card.
+  useEffect(() => {
+    const wid = searchParams.get("start_work_item");
+    const cid = searchParams.get("client");
+    if (wid && cid) {
+      setStartPrefill({ workItemId: wid, clientId: cid });
+      setShowStart(true);
+      searchParams.delete("start_work_item");
+      searchParams.delete("client");
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const loadActive = useCallback(async () => {
     if (!profile) return;
@@ -228,6 +245,11 @@ export function DeveloperDashboard() {
           <span className="badge">Developer</span>
         </div>
         <div className="topbar-right">
+          {FEATURES.WORK_ITEMS && (
+            <Link to="/tasks" className="ghost" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 6, color: "var(--on-surface)", textDecoration: "none" }}>
+              <span className="icon sm">checklist</span> Tasks
+            </Link>
+          )}
           <button
             type="button"
             className="ghost"
@@ -442,9 +464,11 @@ export function DeveloperDashboard() {
           clients={clients}
           tasks={tasks}
           activeSessions={active}
-          onClose={() => setShowStart(false)}
+          prefill={startPrefill}
+          onClose={() => { setShowStart(false); setStartPrefill(null); }}
           onStarted={() => {
             setShowStart(false);
+            setStartPrefill(null);
             void reloadAll();
           }}
         />

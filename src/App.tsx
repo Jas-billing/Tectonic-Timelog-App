@@ -18,6 +18,11 @@ import { AdminExport } from "./routes/AdminExport";
 import { AdminAuditLogs } from "./routes/AdminAuditLogs";
 import { AdminSettings } from "./routes/AdminSettings";
 import { ClientDashboard } from "./routes/ClientDashboard";
+import { DeveloperTasks } from "./routes/DeveloperTasks";
+import { TaskDetail } from "./routes/TaskDetail";
+import { ClientTasks } from "./routes/ClientTasks";
+import { AdminTasksBoard } from "./routes/AdminTasksBoard";
+import { FEATURES } from "./lib/features";
 import "./App.css";
 
 export default function App() {
@@ -63,7 +68,38 @@ export default function App() {
               <Route path="export" element={<AdminExport />} />
               <Route path="audit-logs" element={<AdminAuditLogs />} />
               <Route path="settings" element={<AdminSettings />} />
+              {FEATURES.WORK_ITEMS && (
+                <Route path="tasks-board" element={<AdminTasksBoard />} />
+              )}
             </Route>
+            {FEATURES.WORK_ITEMS && (
+              <>
+                <Route
+                  path="/tasks"
+                  element={
+                    <ProtectedRoute allow={["developer"]}>
+                      <DeveloperTasks />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/tasks/:id"
+                  element={
+                    <ProtectedRoute allow={["developer", "admin", "client"]}>
+                      <TaskDetail />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/client/tasks"
+                  element={
+                    <ProtectedRoute allow={["client"]}>
+                      <ClientTasks />
+                    </ProtectedRoute>
+                  }
+                />
+              </>
+            )}
             <Route
               path="/client"
               element={
