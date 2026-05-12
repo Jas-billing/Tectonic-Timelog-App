@@ -73,9 +73,15 @@ export function AdminTasks() {
   return (
     <>
       <header className="topbar">
-        <h1>Tasks</h1>
+        <div>
+          <h1>Task classes</h1>
+          <p className="muted small" style={{ marginTop: 2, textTransform: "none", letterSpacing: 0 }}>
+            Per-client classifications (e.g. Feature Development, Bug Fixes, CS Task). Used to group
+            work items and time sessions for each client.
+          </p>
+        </div>
         <button type="button" className="primary" onClick={() => setShowAdd(true)}>
-          <span className="icon sm">add</span>Add task
+          <span className="icon sm">add</span>Add class
         </button>
       </header>
       <div className="filter-row">

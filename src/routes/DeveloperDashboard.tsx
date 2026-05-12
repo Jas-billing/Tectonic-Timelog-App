@@ -16,8 +16,9 @@ import { stopReasonLabel } from "../lib/labels";
 import { maybeRequestNotificationPermission } from "../lib/notifications";
 import { testNotification } from "../lib/sw";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { FEATURES } from "../lib/features";
+import { DeveloperTabs } from "../components/DeveloperTabs";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -245,11 +246,6 @@ export function DeveloperDashboard() {
           <span className="badge">Developer</span>
         </div>
         <div className="topbar-right">
-          {FEATURES.WORK_ITEMS && (
-            <Link to="/tasks" className="ghost" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 6, color: "var(--on-surface)", textDecoration: "none" }}>
-              <span className="icon sm">checklist</span> Tasks
-            </Link>
-          )}
           <button
             type="button"
             className="ghost"
@@ -280,6 +276,8 @@ export function DeveloperDashboard() {
           </button>
         </div>
       </header>
+
+      {FEATURES.WORK_ITEMS && <DeveloperTabs />}
 
       <main>
         <section className="active-panel">

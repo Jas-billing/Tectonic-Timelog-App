@@ -6,6 +6,8 @@ export type WorkItemUpdate = Database["public"]["Tables"]["work_items"]["Update"
 export type WorkItemChecklist = Database["public"]["Tables"]["work_item_checklist_items"]["Row"];
 export type WorkItemComment = Database["public"]["Tables"]["work_item_comments"]["Row"];
 export type WorkItemLink = Database["public"]["Tables"]["work_item_external_links"]["Row"];
+export type WorkItemActivity = Database["public"]["Tables"]["work_item_activity"]["Row"];
+export type TaskClass = Database["public"]["Tables"]["tasks"]["Row"];
 
 export const STATUSES = [
   "todo",

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
+import { useToast } from "../lib/toast";
 import { StatusChip } from "../components/StatusChip";
-import { STATUSES, PRIORITIES, isOverdue, type Status, type WorkItem, type WorkItemChecklist, type WorkItemComment, type WorkItemLink } from "../lib/workItems";
+import { STATUSES, PRIORITIES, isOverdue, STATUS_LABELS, type Status, type WorkItem, type WorkItemChecklist, type WorkItemComment, type WorkItemLink, type WorkItemActivity, type TaskClass } from "../lib/workItems";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).slice(0, 2);
@@ -22,20 +23,40 @@ function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+const ACTIVITY_KIND_LABELS: Record<string, { icon: string; label: (d: Record<string, unknown> | null) => string }> = {
+  created: { icon: "add_task", label: () => "created the task" },
+  title_changed: { icon: "edit", label: (d) => `renamed to "${d?.to as string ?? ""}"` },
+  status_changed: { icon: "track_changes", label: (d) => `moved status: ${d?.from as string ?? "?"} → ${d?.to as string ?? "?"}` },
+  priority_changed: { icon: "priority_high", label: (d) => `set priority: ${d?.to as string ?? "—"}` },
+  due_changed: { icon: "calendar_today", label: (d) => `due date → ${d?.to ? new Date(d.to as string).toLocaleDateString() : "cleared"}` },
+  assignee_changed: { icon: "person", label: () => "reassigned" },
+  class_changed: { icon: "category", label: () => "changed task class" },
+  description_changed: { icon: "description", label: () => "edited description" },
+  comment_added: { icon: "chat_bubble", label: () => "commented" },
+  checklist_added: { icon: "playlist_add", label: (d) => `added checklist item "${d?.label as string ?? ""}"` },
+  checklist_completed: { icon: "check_circle", label: (d) => `checked off "${d?.label as string ?? ""}"` },
+  deleted: { icon: "delete", label: () => "deleted the task" },
+};
+
 export function TaskDetail() {
   const { id } = useParams<{ id: string }>();
   const { profile } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [item, setItem] = useState<WorkItem | null>(null);
   const [client, setClient] = useState<{ id: string; name: string } | null>(null);
+  const [classes, setClasses] = useState<TaskClass[]>([]);
   const [checklist, setChecklist] = useState<WorkItemChecklist[]>([]);
   const [comments, setComments] = useState<WorkItemComment[]>([]);
   const [links, setLinks] = useState<WorkItemLink[]>([]);
+  const [activity, setActivity] = useState<WorkItemActivity[]>([]);
   const [users, setUsers] = useState<Map<string, string>>(new Map());
   const [newComment, setNewComment] = useState("");
   const [newChecklist, setNewChecklist] = useState("");
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [newLinkUrl, setNewLinkUrl] = useState("");
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,12 +69,14 @@ export function TaskDetail() {
       { data: cm },
       { data: lk },
       { data: us },
+      { data: act },
     ] = await Promise.all([
       supabase.from("work_items").select("*").eq("id", id).maybeSingle(),
       supabase.from("work_item_checklist_items").select("*").eq("work_item_id", id).order("position"),
       supabase.from("work_item_comments").select("*").eq("work_item_id", id).order("created_at"),
       supabase.from("work_item_external_links").select("*").eq("work_item_id", id).order("created_at"),
-      supabase.from("users").select("id, display_name"),
+      supabase.from("users").select("id, display_name, role"),
+      supabase.from("work_item_activity").select("*").eq("work_item_id", id).order("created_at", { ascending: false }).limit(50),
     ]);
     if (ie) setError(ie.message);
     const itm = it as WorkItem | null;
@@ -61,15 +84,28 @@ export function TaskDetail() {
     setChecklist(cl ?? []);
     setComments(cm ?? []);
     setLinks(lk ?? []);
+    setActivity(act ?? []);
     const m = new Map<string, string>();
-    for (const u of us ?? []) m.set(u.id, (u as { display_name: string }).display_name);
+    for (const u of us ?? []) {
+      const row = u as { id: string; display_name: string; role: string };
+      // Clients shouldn't see actual names of dev/admin per PRD; render a role label instead.
+      if (profile?.role === "client" && row.role !== "client" && row.id !== profile.id) {
+        m.set(row.id, row.role === "admin" ? "Admin" : "Team member");
+      } else {
+        m.set(row.id, row.display_name);
+      }
+    }
     setUsers(m);
     if (itm) {
-      const { data: c } = await supabase.from("clients").select("id, name").eq("id", itm.client_id).maybeSingle();
+      const [{ data: c }, { data: cls }] = await Promise.all([
+        supabase.from("clients").select("id, name").eq("id", itm.client_id).maybeSingle(),
+        supabase.from("tasks").select("*").eq("client_id", itm.client_id).order("name"),
+      ]);
       setClient(c as { id: string; name: string } | null);
+      setClasses(cls ?? []);
     }
     setLoading(false);
-  }, [id]);
+  }, [id, profile]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -79,12 +115,35 @@ export function TaskDetail() {
     return { done, total: checklist.length, pct: Math.round((done / checklist.length) * 100) };
   }, [checklist]);
 
-  async function setField<K extends "status" | "priority" | "due_date" | "title" | "description">(key: K, value: WorkItem[K]) {
+  async function setField<K extends "status" | "priority" | "due_date" | "title" | "description" | "task_class_id">(key: K, value: WorkItem[K]) {
     if (!item) return;
     const update: Partial<WorkItem> = { [key]: value };
     const { error: e } = await supabase.from("work_items").update(update).eq("id", item.id);
     if (e) setError(e.message);
     else void load();
+  }
+
+  async function saveTitle() {
+    if (!item) return;
+    const t = titleDraft.trim();
+    if (!t || t === item.title) {
+      setEditingTitle(false);
+      return;
+    }
+    await setField("title", t);
+    setEditingTitle(false);
+  }
+
+  async function deleteTask() {
+    if (!item) return;
+    if (!window.confirm(`Delete "${item.title}"? This will hide it from all views.`)) return;
+    const { error: e } = await supabase.from("work_items").update({ is_active: false }).eq("id", item.id);
+    if (e) {
+      toast.show(e.message, "error");
+      return;
+    }
+    toast.show("Task deleted.", "success");
+    navigate(-1);
   }
 
   async function addChecklist() {
@@ -109,6 +168,13 @@ export function TaskDetail() {
       })
       .eq("id", c.id);
     if (e) setError(e.message);
+    else void load();
+  }
+
+  async function deleteChecklist(c: WorkItemChecklist) {
+    if (!window.confirm(`Remove "${c.label}"?`)) return;
+    const { error: e } = await supabase.from("work_item_checklist_items").delete().eq("id", c.id);
+    if (e) toast.show(e.message, "error");
     else void load();
   }
 
@@ -146,8 +212,10 @@ export function TaskDetail() {
   if (!item) return <div className="page"><div className="empty">Task not found or you don't have access.</div></div>;
 
   const canEdit = profile && (item.assignee_id === profile.id || item.created_by === profile.id || profile.role === "admin");
+  const canDelete = profile && (profile.role === "admin" || item.created_by === profile.id);
   const showAssignee = profile?.role !== "client";
   const homeLink = profile?.role === "client" ? "/client/tasks" : profile?.role === "admin" ? "/admin/tasks-board" : "/tasks";
+  const taskClass = item.task_class_id ? classes.find((c) => c.id === item.task_class_id) : null;
 
   return (
     <div className="page">
@@ -169,6 +237,11 @@ export function TaskDetail() {
               <span className="icon sm">play_arrow</span> Start timer
             </button>
           )}
+          {canDelete && (
+            <button type="button" className="danger" onClick={() => void deleteTask()}>
+              <span className="icon sm">delete</span> Delete
+            </button>
+          )}
           <button type="button" className="ghost" onClick={() => navigate(-1)}>
             <span className="icon sm">close</span> Close
           </button>
@@ -182,19 +255,46 @@ export function TaskDetail() {
           {/* Header card */}
           <section className="card-surface" style={{ padding: 24 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-              <h1 style={{ margin: 0, color: "var(--primary)" }}>{item.title}</h1>
+              {editingTitle ? (
+                <input
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") void saveTitle(); if (e.key === "Escape") setEditingTitle(false); }}
+                  onBlur={() => void saveTitle()}
+                  autoFocus
+                  style={{ fontSize: 28, fontWeight: 700, color: "var(--primary)" }}
+                />
+              ) : (
+                <h1
+                  style={{ margin: 0, color: "var(--primary)", cursor: canEdit ? "text" : "default" }}
+                  onClick={() => {
+                    if (!canEdit) return;
+                    setTitleDraft(item.title);
+                    setEditingTitle(true);
+                  }}
+                  title={canEdit ? "Click to edit" : undefined}
+                >
+                  {item.title}
+                </h1>
+              )}
               <StatusChip status={item.status} />
             </div>
+
+            {taskClass && (
+              <div style={{ marginTop: 8 }}>
+                <span className="class-chip">{taskClass.name}</span>
+              </div>
+            )}
 
             <div className="wi-meta-grid">
               <div className="field">
                 <span className="label-caps">Status</span>
                 {canEdit ? (
                   <select value={item.status} onChange={(e) => void setField("status", e.target.value as Status)}>
-                    {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+                    {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s as Status]}</option>)}
                   </select>
                 ) : (
-                  <span>{item.status}</span>
+                  <span>{STATUS_LABELS[item.status as Status] ?? item.status}</span>
                 )}
               </div>
               <div className="field">
@@ -218,11 +318,22 @@ export function TaskDetail() {
                   </span>
                 )}
               </div>
+              <div className="field">
+                <span className="label-caps">Task class</span>
+                {canEdit ? (
+                  <select value={item.task_class_id ?? ""} onChange={(e) => void setField("task_class_id", e.target.value || null)}>
+                    <option value="">— Unclassified —</option>
+                    {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                ) : (
+                  <span>{taskClass?.name ?? "—"}</span>
+                )}
+              </div>
               {showAssignee && item.assignee_id && (
                 <div className="field">
                   <span className="label-caps">Assignee</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span className="wi-comment-avatar-inline" style={{ width: 24, height: 24, borderRadius: "50%", background: "var(--primary-container)", color: "var(--primary)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 600 }}>
+                    <span style={{ width: 24, height: 24, borderRadius: "50%", background: "var(--primary-container)", color: "var(--primary)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 600 }}>
                       {initials(users.get(item.assignee_id) ?? "?")}
                     </span>
                     <span>{users.get(item.assignee_id) ?? "—"}</span>
@@ -231,22 +342,23 @@ export function TaskDetail() {
               )}
             </div>
 
-            {item.description !== null && item.description !== undefined && (
-              <div style={{ marginTop: 16 }}>
-                <span className="label-caps">Description</span>
-                {canEdit ? (
-                  <textarea
-                    value={item.description ?? ""}
-                    onChange={(e) => setItem({ ...item, description: e.target.value })}
-                    onBlur={(e) => void setField("description", e.target.value || null)}
-                    rows={4}
-                    style={{ marginTop: 4 }}
-                  />
-                ) : (
-                  <p style={{ whiteSpace: "pre-wrap", marginTop: 4 }}>{item.description}</p>
-                )}
-              </div>
-            )}
+            <div style={{ marginTop: 16 }}>
+              <span className="label-caps">Description</span>
+              {canEdit ? (
+                <textarea
+                  defaultValue={item.description ?? ""}
+                  onBlur={(e) => {
+                    const v = e.target.value;
+                    if (v !== (item.description ?? "")) void setField("description", v || null);
+                  }}
+                  rows={4}
+                  placeholder="Add a description…"
+                  style={{ marginTop: 4 }}
+                />
+              ) : (
+                <p style={{ whiteSpace: "pre-wrap", marginTop: 4 }}>{item.description ?? <span className="muted">No description</span>}</p>
+              )}
+            </div>
           </section>
 
           {/* Checklist */}
@@ -260,11 +372,20 @@ export function TaskDetail() {
                 <div className="fill" style={{ width: `${checklistProgress.pct}%` }} />
               </div>
             )}
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 4 }}>
               {checklist.map((c) => (
-                <li key={c.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: 6, borderRadius: 6 }}>
+                <li key={c.id} className="checklist-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 6 }}>
                   <input type="checkbox" checked={c.is_checked} onChange={() => void toggleChecklist(c)} style={{ width: "auto", margin: 0 }} />
                   <span style={{ textDecoration: c.is_checked ? "line-through" : "none", color: c.is_checked ? "var(--on-surface-variant)" : "var(--on-surface)", flex: 1 }}>{c.label}</span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void deleteChecklist(c)}
+                    title="Remove this item"
+                    style={{ padding: "2px 6px", color: "var(--on-surface-variant)" }}
+                  >
+                    <span className="icon sm">close</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -278,23 +399,26 @@ export function TaskDetail() {
 
           {/* Comments */}
           <section className="card-surface" style={{ padding: 24 }}>
-            <h2 style={{ margin: "0 0 16px", fontSize: 18 }}>Activity &amp; comments</h2>
+            <h2 style={{ margin: "0 0 16px", fontSize: 18 }}>Comments</h2>
             <div style={{ display: "grid", gap: 16, marginBottom: 16 }}>
               {comments.length === 0 ? (
                 <p className="muted small">No comments yet — start the discussion.</p>
               ) : (
-                comments.map((c) => (
-                  <div key={c.id} className="wi-comment">
-                    <div className="avatar">{initials(users.get(c.user_id) ?? "?")}</div>
-                    <div className="bubble">
-                      <div className="meta">
-                        <span className="name">{users.get(c.user_id) ?? "—"}</span>
-                        <span className="time">{relativeTime(c.created_at)}</span>
+                comments.map((c) => {
+                  const name = users.get(c.user_id) ?? "—";
+                  return (
+                    <div key={c.id} className="wi-comment">
+                      <div className="avatar">{initials(name)}</div>
+                      <div className="bubble">
+                        <div className="meta">
+                          <span className="name">{name}</span>
+                          <span className="time" title={new Date(c.created_at).toLocaleString()}>{relativeTime(c.created_at)}</span>
+                        </div>
+                        <div className="body">{c.body}</div>
                       </div>
-                      <div className="body">{c.body}</div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
             <form onSubmit={addComment} style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
@@ -304,8 +428,32 @@ export function TaskDetail() {
           </section>
         </div>
 
-        {/* Sidebar: external links */}
+        {/* Sidebar: activity feed + external links */}
         <aside style={{ display: "grid", gap: 16, alignSelf: "flex-start" }}>
+          <section className="card-surface" style={{ padding: 20 }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Activity</h3>
+            {activity.length === 0 ? (
+              <p className="muted small">No activity yet.</p>
+            ) : (
+              <div className="activity-feed">
+                {activity.map((a) => {
+                  const meta = ACTIVITY_KIND_LABELS[a.kind] ?? { icon: "info", label: () => a.kind };
+                  const who = a.actor_id ? users.get(a.actor_id) ?? "—" : "System";
+                  const details = (a.details ?? null) as Record<string, unknown> | null;
+                  return (
+                    <div key={a.id} className="activity-row">
+                      <div className="activity-icon"><span className="icon sm">{meta.icon}</span></div>
+                      <div className="activity-body">
+                        <span className="who">{who}</span> {meta.label(details)}
+                        <span className="when" title={new Date(a.created_at).toLocaleString()}>· {relativeTime(a.created_at)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           <section className="card-surface" style={{ padding: 20 }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>External links</h3>
             {links.length === 0 ? (

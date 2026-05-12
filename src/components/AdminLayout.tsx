@@ -8,7 +8,7 @@ import { FEATURES } from "../lib/features";
 const NAV: { to: string; icon: string; label: string; end?: boolean }[] = [
   { to: "/admin", icon: "dashboard", label: "Overview", end: true },
   { to: "/admin/clients", icon: "business_center", label: "Clients" },
-  { to: "/admin/tasks", icon: "assignment", label: "Task categories" },
+  { to: "/admin/tasks", icon: "category", label: "Task classes" },
   ...(FEATURES.WORK_ITEMS
     ? [{ to: "/admin/tasks-board", icon: "view_kanban", label: "Tasks board" }]
     : []),

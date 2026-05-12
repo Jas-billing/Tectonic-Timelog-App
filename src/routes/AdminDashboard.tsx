@@ -9,6 +9,10 @@ import { formatHHMMSS } from "../lib/timer";
 import { formatActiveElapsed, pauseSession, resumeSession } from "../lib/sessions";
 import { formatIstDate, formatIstDateTime } from "../lib/timezone";
 import { stopReasonLabel } from "../lib/labels";
+import { FEATURES } from "../lib/features";
+import { Link } from "react-router-dom";
+import type { Database as DB2 } from "../lib/database.types";
+type WorkItemActivity = DB2["public"]["Tables"]["work_item_activity"]["Row"];
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -37,6 +41,7 @@ export function AdminDashboard() {
   const [active, setActive] = useState<Session[]>([]);
   const [openPauses, setOpenPauses] = useState<Pause[]>([]);
   const [pauseHistorySession, setPauseHistorySession] = useState<Session | null>(null);
+  const [clientActivity, setClientActivity] = useState<WorkItemActivity[]>([]);
   const [history, setHistory] = useState<Session[]>([]);
   const [historyCount, setHistoryCount] = useState(0);
   const [page, setPage] = useState(0);
@@ -146,9 +151,38 @@ export function AdminDashboard() {
   }, [loadActive, loadHistory]);
 
   function applyFilters() {
+    console.log("[admin] applyFilters clicked, draft=", draft);
     setPage(0);
-    setApplied(draft);
+    // Spread to force a new object reference even if draft hasn't changed shape.
+    setApplied({ ...draft });
+    toast.show("Filters applied.", "info");
   }
+
+  // Poll client-originated activity every 60s so admin sees new client task
+  // creations/comments/edits without manual refresh.
+  useEffect(() => {
+    if (!FEATURES.WORK_ITEMS) return;
+    let cancelled = false;
+    async function load() {
+      // Get IDs of client users first, then fetch activity by those actors.
+      const { data: cu } = await supabase.from("users").select("id").eq("role", "client");
+      const clientIds = (cu ?? []).map((u) => (u as { id: string }).id);
+      if (clientIds.length === 0) {
+        if (!cancelled) setClientActivity([]);
+        return;
+      }
+      const { data } = await supabase
+        .from("work_item_activity")
+        .select("*")
+        .in("actor_id", clientIds)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (!cancelled) setClientActivity(data ?? []);
+    }
+    void load();
+    const id = window.setInterval(() => void load(), 60_000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, []);
   function resetFilters() {
     setDraft(EMPTY_FILTERS);
     setApplied(EMPTY_FILTERS);
@@ -167,6 +201,47 @@ export function AdminDashboard() {
     <>
       <header className="topbar"><h1>Admin overview</h1></header>
       {error && <div className="error">{error}</div>}
+
+      {FEATURES.WORK_ITEMS && clientActivity.length > 0 && (
+        <section style={{ marginBottom: 24 }}>
+          <div className="section-head">
+            <h2>
+              Client activity
+              <span className="status-chip" style={{ marginLeft: 8, background: "var(--primary-container)", color: "var(--primary)" }}>{clientActivity.length}</span>
+            </h2>
+            <Link to="/admin/tasks-board" style={{ fontSize: 13, color: "var(--primary)" }}>View task board →</Link>
+          </div>
+          <div className="card-surface" style={{ padding: 12 }}>
+            <div className="activity-feed">
+              {clientActivity.slice(0, 8).map((a) => {
+                const kind = a.kind;
+                const details = (a.details ?? null) as Record<string, unknown> | null;
+                let label = kind;
+                if (kind === "created") label = `created a new task: "${(details?.title as string) ?? ""}"`;
+                else if (kind === "comment_added") label = `commented: "${(details?.preview as string) ?? ""}"`;
+                else if (kind === "title_changed") label = `renamed a task to "${(details?.to as string) ?? ""}"`;
+                else if (kind === "status_changed") label = `moved status to ${(details?.to as string) ?? ""}`;
+                else if (kind === "due_changed") label = `changed due date`;
+                else if (kind === "priority_changed") label = `set priority to ${(details?.to as string) ?? "—"}`;
+                else if (kind === "checklist_added") label = `added checklist item "${(details?.label as string) ?? ""}"`;
+                const userName = userById.get(a.actor_id ?? "")?.display_name ?? "A client";
+                const when = new Date(a.created_at);
+                return (
+                  <div key={a.id} className="activity-row">
+                    <div className="activity-icon"><span className="icon sm">notifications</span></div>
+                    <div className="activity-body">
+                      <Link to={`/tasks/${a.work_item_id}`} style={{ color: "inherit", textDecoration: "none" }}>
+                        <span className="who">{userName}</span> {label}
+                      </Link>
+                      <span className="when" title={when.toLocaleString()}>· {when.toLocaleString()}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section>
         <div className="section-head">

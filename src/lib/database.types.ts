@@ -265,6 +265,7 @@ export type Database = {
           is_active: boolean;
           created_at: string;
           updated_at: string;
+          task_class_id: string | null;
         };
         Insert: {
           id?: string;
@@ -281,6 +282,7 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
+          task_class_id?: string | null;
         };
         Update: {
           id?: string;
@@ -297,6 +299,34 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
+          task_class_id?: string | null;
+        };
+        Relationships: [];
+      };
+      work_item_activity: {
+        Row: {
+          id: string;
+          work_item_id: string;
+          actor_id: string | null;
+          kind: string;
+          details: Json | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          work_item_id: string;
+          actor_id?: string | null;
+          kind: string;
+          details?: Json | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          work_item_id?: string;
+          actor_id?: string | null;
+          kind?: string;
+          details?: Json | null;
+          created_at?: string;
         };
         Relationships: [];
       };

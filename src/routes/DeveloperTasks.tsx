@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { StatusChip } from "../components/StatusChip";
-import { isOverdue, STATUSES, PRIORITIES, type Status } from "../lib/workItems";
+import { DeveloperTabs } from "../components/DeveloperTabs";
+import { isOverdue, STATUSES, PRIORITIES, STATUS_LABELS, type Status } from "../lib/workItems";
 import type { Database } from "../lib/database.types";
 
 type WorkItem = Database["public"]["Tables"]["work_items"]["Row"];
 type Client = Database["public"]["Tables"]["clients"]["Row"];
+type TaskClass = Database["public"]["Tables"]["tasks"]["Row"];
 type Checklist = Database["public"]["Tables"]["work_item_checklist_items"]["Row"];
 
 export function DeveloperTasks() {
@@ -15,16 +17,20 @@ export function DeveloperTasks() {
   const navigate = useNavigate();
   const [items, setItems] = useState<WorkItem[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [classes, setClasses] = useState<TaskClass[]>([]);
   const [checklistByItem, setChecklistByItem] = useState<Map<string, { done: number; total: number }>>(new Map());
-  const [statusFilter, setStatusFilter] = useState<Set<Status>>(new Set(STATUSES.filter((s) => s !== "done" && s !== "cancelled")));
+  const [statusFilter, setStatusFilter] = useState<string>("open"); // 'all' | 'open' | one of STATUSES
   const [priorityFilter, setPriorityFilter] = useState<string>("");
+  const [classFilter, setClassFilter] = useState<string>("");
+  const [dueFromFilter, setDueFromFilter] = useState<string>("");
+  const [dueToFilter, setDueToFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!profile) return;
     setError(null);
-    const [{ data, error: e }, { data: cs }] = await Promise.all([
+    const [{ data, error: e }, { data: cs }, { data: cls }] = await Promise.all([
       supabase
         .from("work_items")
         .select("*")
@@ -33,13 +39,14 @@ export function DeveloperTasks() {
         .eq("is_active", true)
         .order("due_date", { ascending: true, nullsFirst: false }),
       supabase.from("clients").select("*").order("name"),
+      supabase.from("tasks").select("*").order("name"),
     ]);
     if (e) setError(e.message);
     const list = (data ?? []) as WorkItem[];
     setItems(list);
     setClients(cs ?? []);
+    setClasses(cls ?? []);
 
-    // Bulk-fetch checklist for visible items.
     if (list.length > 0) {
       const ids = list.map((x) => x.id);
       const { data: cl } = await supabase
@@ -67,14 +74,26 @@ export function DeveloperTasks() {
     for (const c of clients) m.set(c.id, c);
     return m;
   }, [clients]);
+  const classById = useMemo(() => {
+    const m = new Map<string, TaskClass>();
+    for (const c of classes) m.set(c.id, c);
+    return m;
+  }, [classes]);
 
   const filtered = useMemo(() => {
     return items.filter((i) => {
-      if (statusFilter.size > 0 && !statusFilter.has(i.status as Status)) return false;
+      if (statusFilter === "open") {
+        if (i.status === "done" || i.status === "cancelled") return false;
+      } else if (statusFilter !== "all" && i.status !== statusFilter) {
+        return false;
+      }
       if (priorityFilter && i.priority !== priorityFilter) return false;
+      if (classFilter && i.task_class_id !== classFilter) return false;
+      if (dueFromFilter && (!i.due_date || i.due_date < dueFromFilter)) return false;
+      if (dueToFilter && (!i.due_date || i.due_date > dueToFilter)) return false;
       return true;
     });
-  }, [items, statusFilter, priorityFilter]);
+  }, [items, statusFilter, priorityFilter, classFilter, dueFromFilter, dueToFilter]);
 
   const grouped = useMemo(() => {
     const m = new Map<string, WorkItem[]>();
@@ -86,15 +105,6 @@ export function DeveloperTasks() {
     return m;
   }, [filtered]);
 
-  function toggleStatus(s: Status) {
-    setStatusFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(s)) next.delete(s);
-      else next.add(s);
-      return next;
-    });
-  }
-
   if (loading) return <div className="page-loading">Loading…</div>;
 
   return (
@@ -105,22 +115,17 @@ export function DeveloperTasks() {
             <div className="logo"><span className="icon fill">schedule</span></div>
             TimeLog
           </div>
-          <span className="badge">Tasks</span>
+          <span className="badge">Developer</span>
         </div>
         <div className="topbar-right">
-          <Link
-            to="/dashboard"
-            className="ghost"
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 6, color: "var(--on-surface)", textDecoration: "none" }}
-          >
-            <span className="icon sm">schedule</span> Timer
-          </Link>
           <span className="muted">{profile?.display_name}</span>
           <button type="button" className="ghost" onClick={() => void signOut()}>
             <span className="icon sm">logout</span>Sign out
           </button>
         </div>
       </header>
+
+      <DeveloperTabs />
 
       <main>
         <div style={{ marginBottom: 16 }}>
@@ -133,28 +138,43 @@ export function DeveloperTasks() {
         {error && <div className="error">{error}</div>}
 
         <div className="filter-row">
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: "1 1 auto" }}>
-            <span className="label-caps">Status</span>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {STATUSES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={statusFilter.has(s) ? "primary" : ""}
-                  onClick={() => toggleStatus(s)}
-                  style={{ padding: "4px 10px", fontSize: 12 }}
-                >
-                  {s.replace("_", " ")}
-                </button>
-              ))}
-            </div>
-          </div>
+          <label>
+            <span>Status</span>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="open">Open (not done / cancelled)</option>
+              <option value="all">All</option>
+              {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s as Status]}</option>)}
+            </select>
+          </label>
           <label>
             <span>Priority</span>
             <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
               <option value="">All</option>
               {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
+          </label>
+          <label>
+            <span>Task class</span>
+            <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
+              <option value="">All</option>
+              {clients.map((c) => {
+                const list = classes.filter((cl) => cl.client_id === c.id);
+                if (list.length === 0) return null;
+                return (
+                  <optgroup key={c.id} label={c.name}>
+                    {list.map((cl) => <option key={cl.id} value={cl.id}>{cl.name}</option>)}
+                  </optgroup>
+                );
+              })}
+            </select>
+          </label>
+          <label>
+            <span>Due from</span>
+            <input type="date" value={dueFromFilter} onChange={(e) => setDueFromFilter(e.target.value)} />
+          </label>
+          <label>
+            <span>Due to</span>
+            <input type="date" value={dueToFilter} onChange={(e) => setDueToFilter(e.target.value)} />
           </label>
         </div>
 
@@ -180,6 +200,7 @@ export function DeveloperTasks() {
                     const checklist = checklistByItem.get(it.id);
                     const pct = checklist && checklist.total > 0 ? Math.round((checklist.done / checklist.total) * 100) : null;
                     const due = it.due_date ? new Date(it.due_date) : null;
+                    const cls = it.task_class_id ? classById.get(it.task_class_id) : null;
                     return (
                       <article key={it.id} className="wi-card" onClick={() => navigate(`/tasks/${it.id}`)}>
                         <div className={`edge ${it.status}`} />
@@ -198,6 +219,7 @@ export function DeveloperTasks() {
                             </span>
                           )}
                         </div>
+                        {cls && <span className="class-chip">{cls.name}</span>}
                         <h4>{it.title}</h4>
                         {it.description && (
                           <p className="muted small" style={{ margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
