@@ -33,11 +33,22 @@ export function AdminTasks() {
     () => (filterClient ? tasks.filter((t) => t.client_id === filterClient) : tasks),
     [tasks, filterClient],
   );
-  const clientById = useMemo(() => {
-    const m = new Map<string, Client>();
-    for (const c of clients) m.set(c.id, c);
-    return m;
-  }, [clients]);
+  // Group tasks by client for the per-client section layout.
+  const grouped = useMemo(() => {
+    const m = new Map<string, Task[]>();
+    for (const t of filtered) {
+      const list = m.get(t.client_id) ?? [];
+      list.push(t);
+      m.set(t.client_id, list);
+    }
+    // Preserve client display order from the `clients` list.
+    const ordered: { client: Client; tasks: Task[] }[] = [];
+    for (const c of clients) {
+      const list = m.get(c.id);
+      if (list && list.length > 0) ordered.push({ client: c, tasks: list });
+    }
+    return ordered;
+  }, [filtered, clients]);
 
   async function deactivate(t: Task) {
     if (!window.confirm(`Deactivate task "${t.name}"? Active timers will be force-stopped.`)) return;
@@ -79,36 +90,62 @@ export function AdminTasks() {
         </label>
       </div>
       {error && <div className="error">{error}</div>}
-      {filtered.length === 0 ? (
-        <div className="empty">No tasks yet.</div>
+      {grouped.length === 0 ? (
+        <div className="empty">{filterClient ? "No tasks for this client yet." : "No tasks yet."}</div>
       ) : (
-        <table className="log-table">
-          <thead>
-            <tr>
-              <th>Client</th>
-              <th>Task</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((t) => (
-              <tr key={t.id}>
-                <td>{clientById.get(t.client_id)?.name ?? "—"}</td>
-                <td>{t.name}</td>
-                <td>{t.is_active ? "Active" : "Inactive"}</td>
-                <td className="row-actions">
-                  <button type="button" onClick={() => setEditing(t)}>Edit</button>
-                  {t.is_active ? (
-                    <button type="button" className="danger" onClick={() => void deactivate(t)}>Deactivate</button>
-                  ) : (
-                    <button type="button" onClick={() => void activate(t)}>Activate</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div style={{ display: "grid", gap: 20 }}>
+          {grouped.map(({ client, tasks: clientTasks }) => (
+            <details key={client.id} open className="card-surface" style={{ padding: 0 }}>
+              <summary
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "12px 16px",
+                  cursor: "pointer",
+                  listStyle: "none",
+                  borderBottom: "1px solid var(--outline-variant)",
+                }}
+              >
+                <span className="icon sm">business_center</span>
+                <strong>{client.name}</strong>
+                {!client.is_active && (
+                  <span className="status-chip" style={{ background: "var(--surface-container-high)", color: "var(--on-surface-variant)", fontSize: 10 }}>
+                    inactive
+                  </span>
+                )}
+                <span className="status-chip" style={{ background: "var(--surface-container-high)", color: "var(--primary)", fontSize: 10 }}>
+                  {clientTasks.length} {clientTasks.length === 1 ? "task" : "tasks"}
+                </span>
+              </summary>
+              <table className="log-table" style={{ borderRadius: 0, border: "none", boxShadow: "none" }}>
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Status</th>
+                    <th style={{ width: 220 }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clientTasks.map((t) => (
+                    <tr key={t.id}>
+                      <td>{t.name}</td>
+                      <td>{t.is_active ? "Active" : "Inactive"}</td>
+                      <td className="row-actions">
+                        <button type="button" onClick={() => setEditing(t)}>Edit</button>
+                        {t.is_active ? (
+                          <button type="button" className="danger" onClick={() => void deactivate(t)}>Deactivate</button>
+                        ) : (
+                          <button type="button" onClick={() => void activate(t)}>Activate</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          ))}
+        </div>
       )}
 
       {showAdd && (

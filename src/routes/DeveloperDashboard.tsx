@@ -361,9 +361,17 @@ export function DeveloperDashboard() {
               <span>Task</span>
               <select value={draftTask} onChange={(e) => setDraftTask(e.target.value)}>
                 <option value="">All</option>
-                {filteredTaskOptions.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
+                {draftClient
+                  ? filteredTaskOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)
+                  : clients.map((c) => {
+                      const list = tasks.filter((t) => t.client_id === c.id);
+                      if (list.length === 0) return null;
+                      return (
+                        <optgroup key={c.id} label={c.name}>
+                          {list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                        </optgroup>
+                      );
+                    })}
               </select>
             </label>
             <div style={{ display: "flex", gap: 8, alignSelf: "flex-end" }}>

@@ -278,9 +278,19 @@ export function AdminDashboard() {
             <span>Task</span>
             <select value={draft.task} onChange={(e) => setDraft({ ...draft, task: e.target.value })}>
               <option value="">All</option>
-              {(draft.client ? tasks.filter((t) => t.client_id === draft.client) : tasks).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
+              {draft.client
+                ? tasks
+                    .filter((t) => t.client_id === draft.client)
+                    .map((t) => <option key={t.id} value={t.id}>{t.name}</option>)
+                : clients.map((c) => {
+                    const list = tasks.filter((t) => t.client_id === c.id);
+                    if (list.length === 0) return null;
+                    return (
+                      <optgroup key={c.id} label={c.name}>
+                        {list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </optgroup>
+                    );
+                  })}
             </select>
           </label>
           <label>
