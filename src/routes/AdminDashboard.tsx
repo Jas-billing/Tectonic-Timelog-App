@@ -10,7 +10,7 @@ import { formatActiveElapsed, pauseSession, resumeSession } from "../lib/session
 import { formatIstDate, formatIstDateTime } from "../lib/timezone";
 import { stopReasonLabel } from "../lib/labels";
 import { FEATURES } from "../lib/features";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Database as DB2 } from "../lib/database.types";
 type WorkItemActivity = DB2["public"]["Tables"]["work_item_activity"]["Row"];
 import type { Database } from "../lib/database.types";
@@ -35,6 +35,7 @@ const EMPTY_FILTERS: Filters = { dev: "", client: "", task: "", from: "", to: ""
 
 export function AdminDashboard() {
   const toast = useToast();
+  const navigate = useNavigate();
   const [clients, setClients] = useState<Client[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -442,12 +443,33 @@ export function AdminDashboard() {
             <tbody>
               {history.map((s) => {
                 const isDeleted = s.deleted_at != null;
+                const linked = s.linked_work_item_id;
                 return (
-                  <tr key={s.id} style={isDeleted ? { opacity: 0.55 } : undefined}>
+                  <tr
+                    key={s.id}
+                    style={{
+                      ...(isDeleted ? { opacity: 0.55 } : null),
+                      ...(linked ? { cursor: "pointer" } : null),
+                    }}
+                    onClick={(e) => {
+                      // Don't navigate when the click was on an action button.
+                      const target = e.target as HTMLElement;
+                      if (target.closest("button")) return;
+                      if (linked) navigate(`/tasks/${linked}`);
+                    }}
+                    title={linked ? "Open linked task" : undefined}
+                  >
                     <td>{formatIstDate(s.start_time)}</td>
                     <td>{userById.get(s.user_id)?.display_name ?? "—"}</td>
                     <td>{s.client_name_snapshot}</td>
-                    <td>{s.task_name_snapshot}</td>
+                    <td>
+                      {s.task_name_snapshot}
+                      {linked && (
+                        <span className="icon sm" style={{ marginLeft: 6, opacity: 0.6, verticalAlign: "middle" }}>
+                          open_in_new
+                        </span>
+                      )}
+                    </td>
                     <td>{formatIstDateTime(s.start_time)}</td>
                     <td>{s.end_time ? formatIstDateTime(s.end_time) : "—"}</td>
                     <td className="right">{s.duration_seconds != null ? formatHHMMSS(s.duration_seconds) : "—"}</td>

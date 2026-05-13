@@ -52,6 +52,7 @@ export function TaskDetail() {
   const [activity, setActivity] = useState<WorkItemActivity[]>([]);
   const [users, setUsers] = useState<Map<string, string>>(new Map());
   const [developers, setDevelopers] = useState<{ id: string; display_name: string }[]>([]);
+  const [activeSession, setActiveSession] = useState<{ id: string; user_id: string; start_time: string } | null>(null);
   const [newComment, setNewComment] = useState("");
   const [newChecklist, setNewChecklist] = useState("");
   const [newLinkLabel, setNewLinkLabel] = useState("");
@@ -128,6 +129,20 @@ export function TaskDetail() {
       setClasses(cls ?? []);
     }
 
+    // Is there an active timer linked to this task? Surfaces the "in progress"
+    // chip and replaces the developer's Start timer CTA.
+    if (itm) {
+      const { data: as } = await supabase
+        .from("time_sessions")
+        .select("id, user_id, start_time")
+        .eq("linked_work_item_id", itm.id)
+        .is("end_time", null)
+        .order("start_time", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      setActiveSession(as as { id: string; user_id: string; start_time: string } | null);
+    }
+
     // Admin needs a developer list to assign tasks. Loaded once per visit.
     if (profile?.role === "admin") {
       const { data: devs } = await supabase
@@ -142,6 +157,21 @@ export function TaskDetail() {
   }, [id, profile]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Realtime: if a timer is started or stopped against this work item,
+  // refresh the active-session indicator immediately.
+  useEffect(() => {
+    if (!id) return;
+    const channel = supabase
+      .channel(`wi-active-${id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "time_sessions", filter: `linked_work_item_id=eq.${id}` },
+        () => void load(),
+      )
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [id, load]);
 
   const checklistProgress = useMemo(() => {
     if (checklist.length === 0) return { done: 0, total: 0, pct: 0 };
@@ -265,8 +295,34 @@ export function TaskDetail() {
           )}
           <span className="current">{item.title}</span>
         </nav>
-        <div style={{ display: "flex", gap: 8 }}>
-          {profile?.role === "developer" && item.assignee_id === profile.id && item.status !== "done" && item.status !== "cancelled" && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {activeSession && (
+            <Link
+              to="/dashboard"
+              className="status-chip"
+              style={{
+                background: "var(--secondary-container)",
+                color: "var(--on-secondary-container)",
+                padding: "8px 12px",
+                textDecoration: "none",
+                fontSize: 12,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+              title={`Active timer by ${users.get(activeSession.user_id) ?? "someone"} — started ${new Date(activeSession.start_time).toLocaleString()}`}
+            >
+              <span className="icon fill">play_circle</span>
+              Timer in progress
+              {profile?.role !== "developer" && (
+                <span style={{ opacity: 0.85 }}>· {users.get(activeSession.user_id) ?? "someone"}</span>
+              )}
+              {profile?.role === "developer" && activeSession.user_id === profile.id && (
+                <span style={{ opacity: 0.85 }}>· open timer →</span>
+              )}
+            </Link>
+          )}
+          {!activeSession && profile?.role === "developer" && item.assignee_id === profile.id && item.status !== "done" && item.status !== "cancelled" && (
             <button type="button" className="primary" onClick={startTimerFromHere} style={{ background: "var(--secondary)", borderColor: "var(--secondary)", color: "var(--on-secondary)" }}>
               <span className="icon sm">play_arrow</span> Start timer
             </button>
