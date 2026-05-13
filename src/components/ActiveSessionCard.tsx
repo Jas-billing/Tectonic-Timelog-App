@@ -4,8 +4,8 @@ import {
   formatActiveElapsed,
   pauseSession,
   resumeSession,
-  stopSession,
 } from "../lib/sessions";
+import { StopSessionModal } from "./StopSessionModal";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -126,16 +126,10 @@ export function ActiveSessionCard({
     onChanged();
   }
 
-  async function stop() {
-    const msg = isPaused
-      ? "This session is currently paused. Paused time will be excluded from the logged duration. Are you sure you want to stop?"
-      : "Are you sure you want to stop this session?";
-    if (!window.confirm(msg)) return;
-    setBusy(true); setError(null);
-    const res = await stopSession(session.id, new Date(), "manual_stop", false);
-    setBusy(false);
-    if (res.error) { setError(res.error); return; }
-    onStopped();
+  const [stopModalOpen, setStopModalOpen] = useState(false);
+  function stop() {
+    setError(null);
+    setStopModalOpen(true);
   }
 
   return (
@@ -267,6 +261,18 @@ export function ActiveSessionCard({
           Stop
         </button>
       </div>
+
+      {stopModalOpen && (
+        <StopSessionModal
+          session={session}
+          isPaused={isPaused}
+          onClose={() => setStopModalOpen(false)}
+          onStopped={() => {
+            setStopModalOpen(false);
+            onStopped();
+          }}
+        />
+      )}
     </div>
   );
 }
