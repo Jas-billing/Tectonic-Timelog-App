@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { StatusChip } from "../components/StatusChip";
 import { isOverdue, STATUSES, PRIORITIES, STATUS_LABELS, type Status, type WorkItem, type TaskClass } from "../lib/workItems";
 import type { Database } from "../lib/database.types";
+
+// Lazy-loaded heavy panels (Recharts + react-calendar-timeline + moment).
+const TasksCharts = lazy(() => import("../components/admin/TasksCharts").then(m => ({ default: m.TasksCharts })));
+const TasksTimeline = lazy(() => import("../components/admin/TasksTimeline").then(m => ({ default: m.TasksTimeline })));
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
 type User = Database["public"]["Tables"]["users"]["Row"];
@@ -93,6 +97,23 @@ export function AdminTasksBoard() {
 
   const paged = useMemo(() => items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE), [items, page]);
 
+  // RPC args for charts — passed through to TasksCharts. Encoded once per
+  // applied-filter change so the chart panels don't re-fire on draft edits.
+  const rpcArgs = useMemo(() => ({
+    p_client_id: applied.client || null,
+    p_status: applied.status === "open"
+      ? STATUSES.filter((s) => s !== "done" && s !== "cancelled") as unknown as string[]
+      : applied.status === "all" ? null : [applied.status],
+    p_priority: applied.priority ? [applied.priority] : null,
+    p_assignee_id: applied.assignee || null,
+    p_due_from: applied.due_from || null,
+    p_due_to: applied.due_to || null,
+    p_created_from: null,
+    p_created_to: null,
+  }), [applied]);
+
+  const [tab, setTab] = useState<"table" | "charts" | "timeline">("table");
+
   if (loading) return <div className="page-loading">Loading…</div>;
 
   return (
@@ -168,9 +189,32 @@ export function AdminTasksBoard() {
         </div>
       </div>
 
-      <p className="muted small">{items.length} task{items.length === 1 ? "" : "s"} match</p>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, marginBottom: 12 }}>
+        <p className="muted small" style={{ margin: 0 }}>{items.length} task{items.length === 1 ? "" : "s"} match</p>
+        <div className="dev-tabs">
+          <button type="button" className={tab === "table" ? "active" : ""} onClick={() => setTab("table")}>
+            <span className="icon sm">view_list</span> Table
+          </button>
+          <button type="button" className={tab === "charts" ? "active" : ""} onClick={() => setTab("charts")}>
+            <span className="icon sm">analytics</span> Charts
+          </button>
+          <button type="button" className={tab === "timeline" ? "active" : ""} onClick={() => setTab("timeline")}>
+            <span className="icon sm">timeline</span> Timeline
+          </button>
+        </div>
+      </div>
 
-      {paged.length === 0 ? (
+      {tab === "charts" && (
+        <Suspense fallback={<div className="page-loading">Loading charts…</div>}>
+          <TasksCharts rpcArgs={rpcArgs} items={items} />
+        </Suspense>
+      )}
+      {tab === "timeline" && (
+        <Suspense fallback={<div className="page-loading">Loading timeline…</div>}>
+          <TasksTimeline items={items} clients={clients} />
+        </Suspense>
+      )}
+      {tab === "table" && (paged.length === 0 ? (
         <div className="empty">No tasks match these filters.</div>
       ) : (
         <table className="log-table">
@@ -208,8 +252,8 @@ export function AdminTasksBoard() {
             ))}
           </tbody>
         </table>
-      )}
-      {items.length > PAGE_SIZE && (
+      ))}
+      {tab === "table" && items.length > PAGE_SIZE && (
         <div className="pagination">
           <button type="button" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0}>Prev</button>
           <span className="muted">Page {page + 1} of {Math.ceil(items.length / PAGE_SIZE)}</span>
