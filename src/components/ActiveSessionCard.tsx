@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import {
   formatActiveElapsed,
@@ -6,6 +6,7 @@ import {
   resumeSession,
 } from "../lib/sessions";
 import { StopSessionModal } from "./StopSessionModal";
+import { STATUSES, STATUS_LABELS, type Status, type WorkItem } from "../lib/workItems";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -43,6 +44,36 @@ export function ActiveSessionCard({
   );
   const [customTaskName, setCustomTaskName] = useState(session.custom_task_name ?? "");
   const [notes, setNotes] = useState(session.notes ?? "");
+  const [linkedItem, setLinkedItem] = useState<WorkItem | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  // Lazy-load the linked work item so we can show its current status and let
+  // the developer change it from the card itself.
+  const loadLinked = useCallback(async () => {
+    if (!session.linked_work_item_id) { setLinkedItem(null); return; }
+    const { data } = await supabase
+      .from("work_items")
+      .select("*")
+      .eq("id", session.linked_work_item_id)
+      .maybeSingle();
+    setLinkedItem(data as WorkItem | null);
+  }, [session.linked_work_item_id]);
+
+  useEffect(() => { void loadLinked(); }, [loadLinked]);
+
+  async function changeLinkedStatus(newStatus: Status) {
+    if (!linkedItem || newStatus === linkedItem.status) return;
+    setStatusBusy(true);
+    setError(null);
+    const { error: e } = await supabase
+      .from("work_items")
+      .update({ status: newStatus })
+      .eq("id", linkedItem.id);
+    setStatusBusy(false);
+    if (e) { setError(e.message); return; }
+    await loadLinked();
+    onChanged();
+  }
 
   useEffect(() => {
     if (isPaused) return; // freeze the timer when paused
@@ -166,6 +197,21 @@ export function ActiveSessionCard({
                 <div className="label-caps">Total paused</div>
                 <div className="body-md">{formatPausedTotal(session.total_paused_seconds)}</div>
               </div>
+              {linkedItem && (
+                <div>
+                  <div className="label-caps">Task status</div>
+                  <select
+                    value={linkedItem.status}
+                    onChange={(e) => void changeLinkedStatus(e.target.value as Status)}
+                    disabled={statusBusy}
+                    style={{ marginTop: 4, padding: "6px 8px" }}
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s} value={s}>{STATUS_LABELS[s as Status]}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
             {session.notes && (
               <div>
