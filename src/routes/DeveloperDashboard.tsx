@@ -16,6 +16,10 @@ import { stopReasonLabel } from "../lib/labels";
 import { maybeRequestNotificationPermission } from "../lib/notifications";
 import { testNotification } from "../lib/sw";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { FEATURES } from "../lib/features";
+import { DeveloperTabs } from "../components/DeveloperTabs";
+import { NotificationBell } from "../components/NotificationBell";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -28,6 +32,7 @@ const PAGE_SIZE = 25;
 export function DeveloperDashboard() {
   const { profile, signOut } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
 
   const [clients, setClients] = useState<Client[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -50,6 +55,8 @@ export function DeveloperDashboard() {
   const [loading, setLoading] = useState(true);
   const [showStart, setShowStart] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
+  const [startPrefill, setStartPrefill] = useState<{ workItemId: string; clientId: string } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [extension, setExtension] = useState<{
     session: Session;
@@ -59,6 +66,19 @@ export function DeveloperDashboard() {
   useEffect(() => {
     void maybeRequestNotificationPermission();
   }, []);
+
+  // Honor the ?start_work_item=…&client=… deep link from a task card.
+  useEffect(() => {
+    const wid = searchParams.get("start_work_item");
+    const cid = searchParams.get("client");
+    if (wid && cid) {
+      setStartPrefill({ workItemId: wid, clientId: cid });
+      setShowStart(true);
+      searchParams.delete("start_work_item");
+      searchParams.delete("client");
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const loadActive = useCallback(async () => {
     if (!profile) return;
@@ -228,6 +248,7 @@ export function DeveloperDashboard() {
           <span className="badge">Developer</span>
         </div>
         <div className="topbar-right">
+          <NotificationBell />
           <button
             type="button"
             className="ghost"
@@ -258,6 +279,8 @@ export function DeveloperDashboard() {
           </button>
         </div>
       </header>
+
+      {FEATURES.WORK_ITEMS && <DeveloperTabs />}
 
       <main>
         <section className="active-panel">
@@ -339,9 +362,17 @@ export function DeveloperDashboard() {
               <span>Task</span>
               <select value={draftTask} onChange={(e) => setDraftTask(e.target.value)}>
                 <option value="">All</option>
-                {filteredTaskOptions.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
+                {draftClient
+                  ? filteredTaskOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)
+                  : clients.map((c) => {
+                      const list = tasks.filter((t) => t.client_id === c.id);
+                      if (list.length === 0) return null;
+                      return (
+                        <optgroup key={c.id} label={c.name}>
+                          {list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                        </optgroup>
+                      );
+                    })}
               </select>
             </label>
             <div style={{ display: "flex", gap: 8, alignSelf: "flex-end" }}>
@@ -389,27 +420,42 @@ export function DeveloperDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {history.map((s) => (
-                  <tr key={s.id}>
-                    <td>{formatIstDate(s.start_time)}</td>
-                    <td>{s.client_name_snapshot}</td>
-                    <td>{s.task_name_snapshot}</td>
-                    <td>{formatIstDateTime(s.start_time)}</td>
-                    <td>{s.end_time ? formatIstDateTime(s.end_time) : "—"}</td>
-                    <td className="mono">
-                      {s.duration_seconds != null ? formatHHMMSS(s.duration_seconds) : "—"}
-                    </td>
-                    <td className="muted">{s.notes ?? ""}</td>
-                    <td className="muted small">
-                      {s.auto_stopped ? stopReasonLabel(s.stop_reason) : ""}
-                      {s.has_been_paused && (
-                        <span title={`Total paused: ${formatHHMM(s.total_paused_seconds)}`} style={{ marginLeft: 6 }}>
-                          <span className="icon sm">pause_circle</span>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {history.map((s) => {
+                  const linked = s.linked_work_item_id;
+                  return (
+                    <tr
+                      key={s.id}
+                      onClick={() => { if (linked) navigate(`/tasks/${linked}`); }}
+                      style={linked ? { cursor: "pointer" } : undefined}
+                      title={linked ? "Open linked task" : undefined}
+                    >
+                      <td>{formatIstDate(s.start_time)}</td>
+                      <td>{s.client_name_snapshot}</td>
+                      <td>
+                        {s.task_name_snapshot}
+                        {linked && (
+                          <span className="icon sm" style={{ marginLeft: 6, opacity: 0.6, verticalAlign: "middle" }}>
+                            open_in_new
+                          </span>
+                        )}
+                      </td>
+                      <td>{formatIstDateTime(s.start_time)}</td>
+                      <td>{s.end_time ? formatIstDateTime(s.end_time) : "—"}</td>
+                      <td className="mono">
+                        {s.duration_seconds != null ? formatHHMMSS(s.duration_seconds) : "—"}
+                      </td>
+                      <td className="muted">{s.notes ?? ""}</td>
+                      <td className="muted small">
+                        {s.auto_stopped ? stopReasonLabel(s.stop_reason) : ""}
+                        {s.has_been_paused && (
+                          <span title={`Total paused: ${formatHHMM(s.total_paused_seconds)}`} style={{ marginLeft: 6 }}>
+                            <span className="icon sm">pause_circle</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -442,9 +488,11 @@ export function DeveloperDashboard() {
           clients={clients}
           tasks={tasks}
           activeSessions={active}
-          onClose={() => setShowStart(false)}
+          prefill={startPrefill}
+          onClose={() => { setShowStart(false); setStartPrefill(null); }}
           onStarted={() => {
             setShowStart(false);
+            setStartPrefill(null);
             void reloadAll();
           }}
         />

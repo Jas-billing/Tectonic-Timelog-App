@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import {
   formatActiveElapsed,
   pauseSession,
   resumeSession,
-  stopSession,
 } from "../lib/sessions";
+import { StopSessionModal } from "./StopSessionModal";
+import { STATUSES, STATUS_LABELS, type Status, type WorkItem } from "../lib/workItems";
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -43,6 +45,36 @@ export function ActiveSessionCard({
   );
   const [customTaskName, setCustomTaskName] = useState(session.custom_task_name ?? "");
   const [notes, setNotes] = useState(session.notes ?? "");
+  const [linkedItem, setLinkedItem] = useState<WorkItem | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  // Lazy-load the linked work item so we can show its current status and let
+  // the developer change it from the card itself.
+  const loadLinked = useCallback(async () => {
+    if (!session.linked_work_item_id) { setLinkedItem(null); return; }
+    const { data } = await supabase
+      .from("work_items")
+      .select("*")
+      .eq("id", session.linked_work_item_id)
+      .maybeSingle();
+    setLinkedItem(data as WorkItem | null);
+  }, [session.linked_work_item_id]);
+
+  useEffect(() => { void loadLinked(); }, [loadLinked]);
+
+  async function changeLinkedStatus(newStatus: Status) {
+    if (!linkedItem || newStatus === linkedItem.status) return;
+    setStatusBusy(true);
+    setError(null);
+    const { error: e } = await supabase
+      .from("work_items")
+      .update({ status: newStatus })
+      .eq("id", linkedItem.id);
+    setStatusBusy(false);
+    if (e) { setError(e.message); return; }
+    await loadLinked();
+    onChanged();
+  }
 
   useEffect(() => {
     if (isPaused) return; // freeze the timer when paused
@@ -126,16 +158,10 @@ export function ActiveSessionCard({
     onChanged();
   }
 
-  async function stop() {
-    const msg = isPaused
-      ? "This session is currently paused. Paused time will be excluded from the logged duration. Are you sure you want to stop?"
-      : "Are you sure you want to stop this session?";
-    if (!window.confirm(msg)) return;
-    setBusy(true); setError(null);
-    const res = await stopSession(session.id, new Date(), "manual_stop", false);
-    setBusy(false);
-    if (res.error) { setError(res.error); return; }
-    onStopped();
+  const [stopModalOpen, setStopModalOpen] = useState(false);
+  function stop() {
+    setError(null);
+    setStopModalOpen(true);
   }
 
   return (
@@ -172,6 +198,21 @@ export function ActiveSessionCard({
                 <div className="label-caps">Total paused</div>
                 <div className="body-md">{formatPausedTotal(session.total_paused_seconds)}</div>
               </div>
+              {linkedItem && (
+                <div>
+                  <div className="label-caps">Task status</div>
+                  <select
+                    value={linkedItem.status}
+                    onChange={(e) => void changeLinkedStatus(e.target.value as Status)}
+                    disabled={statusBusy}
+                    style={{ marginTop: 4, padding: "6px 8px" }}
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s} value={s}>{STATUS_LABELS[s as Status]}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
             {session.notes && (
               <div>
@@ -180,9 +221,24 @@ export function ActiveSessionCard({
               </div>
             )}
             <div className="session-actions">
+              {linkedItem && (
+                <Link
+                  to={`/tasks/${linkedItem.id}`}
+                  className="ghost"
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    padding: "8px 14px", borderRadius: 6,
+                    border: "1px solid var(--outline-variant)",
+                    color: "var(--on-surface)", textDecoration: "none",
+                  }}
+                >
+                  <span className="icon sm">open_in_new</span>
+                  Open task
+                </Link>
+              )}
               <button type="button" className="ghost" onClick={() => setEditing(true)} disabled={busy}>
                 <span className="icon sm">edit</span>
-                Edit
+                Edit session
               </button>
             </div>
             {error && <div className="error">{error}</div>}
@@ -267,6 +323,18 @@ export function ActiveSessionCard({
           Stop
         </button>
       </div>
+
+      {stopModalOpen && (
+        <StopSessionModal
+          session={session}
+          isPaused={isPaused}
+          onClose={() => setStopModalOpen(false)}
+          onStopped={() => {
+            setStopModalOpen(false);
+            onStopped();
+          }}
+        />
+      )}
     </div>
   );
 }

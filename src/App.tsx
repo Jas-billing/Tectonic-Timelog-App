@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./lib/auth";
 import { SettingsProvider } from "./lib/settings";
 import { ToastProvider } from "./lib/toast";
+import { NotificationsProvider } from "./lib/notificationsCenter";
 import { registerNotificationSw } from "./lib/sw";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AdminLayout } from "./components/AdminLayout";
@@ -18,6 +19,12 @@ import { AdminExport } from "./routes/AdminExport";
 import { AdminAuditLogs } from "./routes/AdminAuditLogs";
 import { AdminSettings } from "./routes/AdminSettings";
 import { ClientDashboard } from "./routes/ClientDashboard";
+import { DeveloperTasks } from "./routes/DeveloperTasks";
+import { TaskDetail } from "./routes/TaskDetail";
+import { ClientTasks } from "./routes/ClientTasks";
+import { AdminTasksBoard } from "./routes/AdminTasksBoard";
+import { NotificationsPage } from "./routes/Notifications";
+import { FEATURES } from "./lib/features";
 import "./App.css";
 
 export default function App() {
@@ -35,6 +42,7 @@ export default function App() {
     <ToastProvider>
       <AuthProvider>
         <SettingsProvider>
+        <NotificationsProvider>
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
@@ -63,7 +71,49 @@ export default function App() {
               <Route path="export" element={<AdminExport />} />
               <Route path="audit-logs" element={<AdminAuditLogs />} />
               <Route path="settings" element={<AdminSettings />} />
+              {FEATURES.WORK_ITEMS && (
+                <>
+                  <Route path="tasks-board" element={<AdminTasksBoard />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                </>
+              )}
             </Route>
+            {FEATURES.WORK_ITEMS && (
+              <>
+                <Route
+                  path="/notifications"
+                  element={
+                    <ProtectedRoute allow={["developer", "admin", "client"]}>
+                      <NotificationsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/tasks"
+                  element={
+                    <ProtectedRoute allow={["developer"]}>
+                      <DeveloperTasks />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/tasks/:id"
+                  element={
+                    <ProtectedRoute allow={["developer", "admin", "client"]}>
+                      <TaskDetail />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/client/tasks"
+                  element={
+                    <ProtectedRoute allow={["client"]}>
+                      <ClientTasks />
+                    </ProtectedRoute>
+                  }
+                />
+              </>
+            )}
             <Route
               path="/client"
               element={
@@ -75,6 +125,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </BrowserRouter>
+        </NotificationsProvider>
         </SettingsProvider>
       </AuthProvider>
     </ToastProvider>

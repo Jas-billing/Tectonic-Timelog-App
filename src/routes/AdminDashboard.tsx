@@ -9,6 +9,10 @@ import { formatHHMMSS } from "../lib/timer";
 import { formatActiveElapsed, pauseSession, resumeSession } from "../lib/sessions";
 import { formatIstDate, formatIstDateTime } from "../lib/timezone";
 import { stopReasonLabel } from "../lib/labels";
+import { FEATURES } from "../lib/features";
+import { Link, useNavigate } from "react-router-dom";
+import type { Database as DB2 } from "../lib/database.types";
+type WorkItemActivity = DB2["public"]["Tables"]["work_item_activity"]["Row"];
 import type { Database } from "../lib/database.types";
 
 type Client = Database["public"]["Tables"]["clients"]["Row"];
@@ -31,12 +35,14 @@ const EMPTY_FILTERS: Filters = { dev: "", client: "", task: "", from: "", to: ""
 
 export function AdminDashboard() {
   const toast = useToast();
+  const navigate = useNavigate();
   const [clients, setClients] = useState<Client[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [active, setActive] = useState<Session[]>([]);
   const [openPauses, setOpenPauses] = useState<Pause[]>([]);
   const [pauseHistorySession, setPauseHistorySession] = useState<Session | null>(null);
+  const [clientActivity, setClientActivity] = useState<WorkItemActivity[]>([]);
   const [history, setHistory] = useState<Session[]>([]);
   const [historyCount, setHistoryCount] = useState(0);
   const [page, setPage] = useState(0);
@@ -146,9 +152,64 @@ export function AdminDashboard() {
   }, [loadActive, loadHistory]);
 
   function applyFilters() {
+    console.log("[admin] applyFilters clicked, draft=", draft);
     setPage(0);
-    setApplied(draft);
+    // Spread to force a new object reference even if draft hasn't changed shape.
+    setApplied({ ...draft });
+    toast.show("Filters applied.", "info");
   }
+
+  // Realtime: subscribe to UNREAD admin notifications so client-originated
+  // events appear instantly in the overview panel. Hides as soon as marked
+  // read so the panel acts like an inbox of actionable items.
+  useEffect(() => {
+    if (!FEATURES.WORK_ITEMS) return;
+    let cancelled = false;
+    async function load() {
+      const me = (await supabase.auth.getUser()).data.user?.id;
+      if (!me) return;
+      // Map notifications back to work_item_activity-like rows so the existing
+      // UI keeps working: only show unread notifications surfaced as activity.
+      const { data: notifs } = await supabase
+        .from("notifications")
+        .select("*")
+        .eq("recipient_id", me)
+        .eq("is_read", false)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (cancelled) return;
+      const rows: WorkItemActivity[] = (notifs ?? [])
+        .filter((n) => n.work_item_id)
+        .map((n) => ({
+          id: n.id,
+          work_item_id: n.work_item_id as string,
+          actor_id: n.actor_id,
+          kind: n.event_type === "work_item_created_by_client" ? "created"
+            : n.event_type === "work_item_comment_added" ? "comment_added"
+            : n.event_type === "work_item_status_changed" ? "status_changed"
+            : n.event_type === "work_item_due_date_changed" ? "due_changed"
+            : n.event_type === "work_item_priority_changed" ? "priority_changed"
+            : n.event_type === "work_item_checklist_item_completed" ? "checklist_completed"
+            : "updated",
+          details: { title: n.title, preview: n.body },
+          created_at: n.created_at,
+        } as unknown as WorkItemActivity));
+      setClientActivity(rows);
+    }
+    void load();
+    const channel = supabase
+      .channel("admin-overview-notifs")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications" },
+        () => void load(),
+      )
+      .subscribe();
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, []);
   function resetFilters() {
     setDraft(EMPTY_FILTERS);
     setApplied(EMPTY_FILTERS);
@@ -167,6 +228,47 @@ export function AdminDashboard() {
     <>
       <header className="topbar"><h1>Admin overview</h1></header>
       {error && <div className="error">{error}</div>}
+
+      {FEATURES.WORK_ITEMS && clientActivity.length > 0 && (
+        <section style={{ marginBottom: 24 }}>
+          <div className="section-head">
+            <h2>
+              Unread notifications
+              <span className="status-chip" style={{ marginLeft: 8, background: "var(--primary)", color: "var(--on-primary)" }}>{clientActivity.length}</span>
+            </h2>
+            <Link to="/admin/notifications" style={{ fontSize: 13, color: "var(--primary)" }}>View all →</Link>
+          </div>
+          <div className="card-surface" style={{ padding: 12 }}>
+            <div className="activity-feed">
+              {clientActivity.slice(0, 8).map((a) => {
+                const kind = a.kind;
+                const details = (a.details ?? null) as Record<string, unknown> | null;
+                let label = kind;
+                if (kind === "created") label = `created a new task: "${(details?.title as string) ?? ""}"`;
+                else if (kind === "comment_added") label = `commented: "${(details?.preview as string) ?? ""}"`;
+                else if (kind === "title_changed") label = `renamed a task to "${(details?.to as string) ?? ""}"`;
+                else if (kind === "status_changed") label = `moved status to ${(details?.to as string) ?? ""}`;
+                else if (kind === "due_changed") label = `changed due date`;
+                else if (kind === "priority_changed") label = `set priority to ${(details?.to as string) ?? "—"}`;
+                else if (kind === "checklist_added") label = `added checklist item "${(details?.label as string) ?? ""}"`;
+                const userName = userById.get(a.actor_id ?? "")?.display_name ?? "A client";
+                const when = new Date(a.created_at);
+                return (
+                  <div key={a.id} className="activity-row">
+                    <div className="activity-icon"><span className="icon sm">notifications</span></div>
+                    <div className="activity-body">
+                      <Link to={`/tasks/${a.work_item_id}`} style={{ color: "inherit", textDecoration: "none" }}>
+                        <span className="who">{userName}</span> {label}
+                      </Link>
+                      <span className="when" title={when.toLocaleString()}>· {when.toLocaleString()}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section>
         <div className="section-head">
@@ -278,9 +380,19 @@ export function AdminDashboard() {
             <span>Task</span>
             <select value={draft.task} onChange={(e) => setDraft({ ...draft, task: e.target.value })}>
               <option value="">All</option>
-              {(draft.client ? tasks.filter((t) => t.client_id === draft.client) : tasks).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
+              {draft.client
+                ? tasks
+                    .filter((t) => t.client_id === draft.client)
+                    .map((t) => <option key={t.id} value={t.id}>{t.name}</option>)
+                : clients.map((c) => {
+                    const list = tasks.filter((t) => t.client_id === c.id);
+                    if (list.length === 0) return null;
+                    return (
+                      <optgroup key={c.id} label={c.name}>
+                        {list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </optgroup>
+                    );
+                  })}
             </select>
           </label>
           <label>
@@ -331,12 +443,33 @@ export function AdminDashboard() {
             <tbody>
               {history.map((s) => {
                 const isDeleted = s.deleted_at != null;
+                const linked = s.linked_work_item_id;
                 return (
-                  <tr key={s.id} style={isDeleted ? { opacity: 0.55 } : undefined}>
+                  <tr
+                    key={s.id}
+                    style={{
+                      ...(isDeleted ? { opacity: 0.55 } : null),
+                      ...(linked ? { cursor: "pointer" } : null),
+                    }}
+                    onClick={(e) => {
+                      // Don't navigate when the click was on an action button.
+                      const target = e.target as HTMLElement;
+                      if (target.closest("button")) return;
+                      if (linked) navigate(`/tasks/${linked}`);
+                    }}
+                    title={linked ? "Open linked task" : undefined}
+                  >
                     <td>{formatIstDate(s.start_time)}</td>
                     <td>{userById.get(s.user_id)?.display_name ?? "—"}</td>
                     <td>{s.client_name_snapshot}</td>
-                    <td>{s.task_name_snapshot}</td>
+                    <td>
+                      {s.task_name_snapshot}
+                      {linked && (
+                        <span className="icon sm" style={{ marginLeft: 6, opacity: 0.6, verticalAlign: "middle" }}>
+                          open_in_new
+                        </span>
+                      )}
+                    </td>
                     <td>{formatIstDateTime(s.start_time)}</td>
                     <td>{s.end_time ? formatIstDateTime(s.end_time) : "—"}</td>
                     <td className="right">{s.duration_seconds != null ? formatHHMMSS(s.duration_seconds) : "—"}</td>
