@@ -16,7 +16,7 @@ import { stopReasonLabel } from "../lib/labels";
 import { maybeRequestNotificationPermission } from "../lib/notifications";
 import { testNotification } from "../lib/sw";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { FEATURES } from "../lib/features";
 import { DeveloperTabs } from "../components/DeveloperTabs";
 import { NotificationBell } from "../components/NotificationBell";
@@ -32,6 +32,7 @@ const PAGE_SIZE = 25;
 export function DeveloperDashboard() {
   const { profile, signOut } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
 
   const [clients, setClients] = useState<Client[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -419,27 +420,42 @@ export function DeveloperDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {history.map((s) => (
-                  <tr key={s.id}>
-                    <td>{formatIstDate(s.start_time)}</td>
-                    <td>{s.client_name_snapshot}</td>
-                    <td>{s.task_name_snapshot}</td>
-                    <td>{formatIstDateTime(s.start_time)}</td>
-                    <td>{s.end_time ? formatIstDateTime(s.end_time) : "—"}</td>
-                    <td className="mono">
-                      {s.duration_seconds != null ? formatHHMMSS(s.duration_seconds) : "—"}
-                    </td>
-                    <td className="muted">{s.notes ?? ""}</td>
-                    <td className="muted small">
-                      {s.auto_stopped ? stopReasonLabel(s.stop_reason) : ""}
-                      {s.has_been_paused && (
-                        <span title={`Total paused: ${formatHHMM(s.total_paused_seconds)}`} style={{ marginLeft: 6 }}>
-                          <span className="icon sm">pause_circle</span>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {history.map((s) => {
+                  const linked = s.linked_work_item_id;
+                  return (
+                    <tr
+                      key={s.id}
+                      onClick={() => { if (linked) navigate(`/tasks/${linked}`); }}
+                      style={linked ? { cursor: "pointer" } : undefined}
+                      title={linked ? "Open linked task" : undefined}
+                    >
+                      <td>{formatIstDate(s.start_time)}</td>
+                      <td>{s.client_name_snapshot}</td>
+                      <td>
+                        {s.task_name_snapshot}
+                        {linked && (
+                          <span className="icon sm" style={{ marginLeft: 6, opacity: 0.6, verticalAlign: "middle" }}>
+                            open_in_new
+                          </span>
+                        )}
+                      </td>
+                      <td>{formatIstDateTime(s.start_time)}</td>
+                      <td>{s.end_time ? formatIstDateTime(s.end_time) : "—"}</td>
+                      <td className="mono">
+                        {s.duration_seconds != null ? formatHHMMSS(s.duration_seconds) : "—"}
+                      </td>
+                      <td className="muted">{s.notes ?? ""}</td>
+                      <td className="muted small">
+                        {s.auto_stopped ? stopReasonLabel(s.stop_reason) : ""}
+                        {s.has_been_paused && (
+                          <span title={`Total paused: ${formatHHMM(s.total_paused_seconds)}`} style={{ marginLeft: 6 }}>
+                            <span className="icon sm">pause_circle</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

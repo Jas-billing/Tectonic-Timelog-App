@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import {
   formatActiveElapsed,
@@ -220,9 +221,24 @@ export function ActiveSessionCard({
               </div>
             )}
             <div className="session-actions">
+              {linkedItem && (
+                <Link
+                  to={`/tasks/${linkedItem.id}`}
+                  className="ghost"
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    padding: "8px 14px", borderRadius: 6,
+                    border: "1px solid var(--outline-variant)",
+                    color: "var(--on-surface)", textDecoration: "none",
+                  }}
+                >
+                  <span className="icon sm">open_in_new</span>
+                  Open task
+                </Link>
+              )}
               <button type="button" className="ghost" onClick={() => setEditing(true)} disabled={busy}>
                 <span className="icon sm">edit</span>
-                Edit
+                Edit session
               </button>
             </div>
             {error && <div className="error">{error}</div>}
