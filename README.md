@@ -2,6 +2,17 @@
 
 Internal time-tracking and client-transparency tool. Vite + React + TypeScript SPA, Supabase backend (Postgres / RLS / Edge Functions).
 
+## Product focus
+
+TimeLog brings time sessions and work-item context together for developers, clients, and administrators. The goal is to make session status and recorded time easier to understand without relying on manual duration calculations or disconnected role-specific workflows.
+
+## Workflow choices
+
+- Start, pause, resume, stop, and recover sessions as first-class parts of the timer workflow.
+- Calculate net duration from session and pause records so different stop paths use the same source of truth.
+- Provide role-specific views for developers, clients, and administrators.
+- Let administrators tune reminder and hard-stop thresholds, with changes propagated to active sessions.
+
 ## Stack
 - **Frontend:** Vite, React 19, TypeScript, react-router-dom, `@supabase/supabase-js`
 - **Backend:** Supabase (Postgres, Auth, Edge Functions, Realtime)
